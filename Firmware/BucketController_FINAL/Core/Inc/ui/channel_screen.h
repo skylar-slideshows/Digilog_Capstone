@@ -205,6 +205,7 @@ typedef struct
     int16_t pan_fill;      //!< from channel_screen_pan_fill()
     channel_popup_where_t popup;
     const char *popup_text; //!< the value being changed, when popup isn't CH_POPUP_NONE
+    const char *popup_sub;  //!< a notice instead of a value: popup_text in 24 px with this under it in 16 px (NULL: a value)
     uint32_t popup_rgb;
 } channel_screen_state_t;
 

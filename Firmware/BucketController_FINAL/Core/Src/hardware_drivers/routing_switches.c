@@ -14,7 +14,16 @@
 #include "main.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include "console_state_bucket.h"
+#include "control_integration/control_interface.h"
 #include <stdbool.h>
+#include <stdio.h>
+
+// The two latch pins (main.h has the CubeMX labels; these are the fallbacks for an older .ioc)
+#ifndef SHIFTREG_LAT_B1_Pin
+#define SHIFTREG_LAT_B1_Pin       GPIO_PIN_0 // PA0: bucket 1's latch
+#define SHIFTREG_LAT_B1_GPIO_Port GPIOA
+#endif
 
 #define CHAIN_BYTES (2 * CHANNELS) // 8 registers
 
@@ -38,6 +47,7 @@ static void enable_port_clock (GPIO_TypeDef *port)
 }
 
 static uint8_t s_image[CHAIN_BYTES];   // [2*ch] = first register, [2*ch+1] = second; bit 0 = QA
+static volatile int8_t s_wiring = -1;   // as console_state_wiring(): -1 not set up yet, 1 bucket 1's, 0 the others' 
 static StaticSemaphore_t s_lock_buffer;
 static SemaphoreHandle_t s_lock;
 
@@ -84,9 +94,53 @@ void routing_switches_init (void)
     HAL_GPIO_Init(SHIFTREG_OE_GPIO_Port, &oe);
 
     for (uint8_t i = 0; i < CHAIN_BYTES; i++) s_image[i] = 0;
-    send_chain();
+    // The outputs stay off until this bucket knows which latch it has (routing_switches_wiring)
+}
 
-    HAL_GPIO_WritePin(SHIFTREG_OE_GPIO_Port, SHIFTREG_OE_Pin, GPIO_PIN_RESET); // outputs on
+/** A pin as a plain input (high impedance), or as a push-pull output starting low */
+static void pin_mode (GPIO_TypeDef *port, uint16_t pin, bool output)
+{
+    enable_port_clock(port);
+    if (output) HAL_GPIO_WritePin(port, pin, GPIO_PIN_RESET);
+    GPIO_InitTypeDef g = {0};
+    g.Pin = pin;
+    g.Mode = output ? GPIO_MODE_OUTPUT_PP : GPIO_MODE_INPUT;
+    g.Pull = GPIO_NOPULL;
+    g.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    HAL_GPIO_Init(port, &g);
+}
+
+void routing_switches_wiring (void)
+{
+    const int8_t wiring = console_state_wiring();
+    if (wiring < 0 || wiring == s_wiring || s_lock == NULL) return;
+
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (wiring != s_wiring) // another task may have just done it
+    {
+        if (wiring == 1)
+        {
+            // bucket 1: latch on PA0; PC5 is fader 1's touch sensor, so it lets go
+            pin_mode(SHIFTREG_LAT_GPIO_Port, SHIFTREG_LAT_Pin, false);
+            pin_mode(SHIFTREG_LAT_B1_GPIO_Port, SHIFTREG_LAT_B1_Pin, true);
+            shiftreg_set_latch(SHIFTREG_LAT_B1_GPIO_Port, SHIFTREG_LAT_B1_Pin);
+        }
+        else
+        {
+            // buckets 2-4: latch on PC5; PA0 lets go
+            pin_mode(SHIFTREG_LAT_B1_GPIO_Port, SHIFTREG_LAT_B1_Pin, false);
+            pin_mode(SHIFTREG_LAT_GPIO_Port, SHIFTREG_LAT_Pin, true);
+            shiftreg_set_latch(SHIFTREG_LAT_GPIO_Port, SHIFTREG_LAT_Pin);
+        }
+        fader_control_f1_touch_pc5(wiring == 1); // fader 1's touch moves with it
+        s_wiring = wiring;
+        send_chain();                                                              // the switches as they are now
+        HAL_GPIO_WritePin(SHIFTREG_OE_GPIO_Port, SHIFTREG_OE_Pin, GPIO_PIN_RESET); // outputs on
+#if DEVELOPER_MODE
+        printf("\r\nRouting board: latch on %s\n", wiring == 1 ? "PA0 (bucket 1 wiring; PC5 is fader 1 touch)" : "PC5");
+#endif
+    }
+    xSemaphoreGive(s_lock);
 }
 
 void routing_switches_set (uint8_t channel, uint16_t bits)
@@ -99,7 +153,7 @@ void routing_switches_set (uint8_t channel, uint16_t bits)
     {
         s_image[2 * channel] = first;
         s_image[2 * channel + 1] = second;
-        send_chain();
+        if (s_wiring >= 0) send_chain(); // (before the latch is set up, routing_switches_wiring sends it all)
     }
     xSemaphoreGive(s_lock);
 }

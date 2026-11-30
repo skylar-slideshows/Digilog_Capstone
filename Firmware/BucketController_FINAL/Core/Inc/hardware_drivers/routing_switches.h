@@ -6,9 +6,16 @@
   * @brief The routing board's eight 74HC595s (U5-U12) set every switch on the
   *        channel cards: input source, pad, phantom, phase, HPF, EQ cut/boost and
   *        shelf/bell, insert, insert source and mix-bus on. They are one 64-bit chain
-  *        on the controller's SHIFTREG_Data / SHIFTREG_Clock / SHIFTREG_LAT pins (latch on PC5)
+  *        on the controller's SHIFTREG_Data / SHIFTREG_Clock pins and a latch pin
   *        (routing board J24: SR_DAT, SR_CLK, SR_LAT). SHIFTREG_OE (PF9) drives SR_OE_EXT
   *        (J24 pin 7): high keeps the board's outputs off, low turns them on.
+  *
+  * The latch is wired differently on bucket 1 (a hardware quirk): there it's PA0 (SHIFTREG_LAT_B1)
+  * and PC5 is fader 1's touch input; on buckets 2-4 it's PC5 (SHIFTREG_LAT). Solo mode counts as
+  * bucket 1. Both pins start as inputs; until this bucket knows which it is, nothing is latched and
+  * the outputs stay off (OE high). routing_switches_wiring() then sets up the right pin, sends the
+  * current switches and turns the outputs on. It follows if that changes (a master turning up
+  * after solo mode).
   *
   * Chain order, traced on the PCB (the board is flipped, so KiCad's channel names run backwards):
   * SR_DAT enters U5, then U6, U7 ... U12. U5/U6 sit on the right (front view) and drive the
@@ -58,6 +65,10 @@ void routing_switches_init (void);
  * when something changed. Safe to call from any task.
  */
 void routing_switches_set (uint8_t channel, uint16_t bits);
+
+/** Sets up the latch for the wiring this bucket has, once that's known (and again if it changes), then
+ *  sends the switches and turns the outputs on. Cheap to call often: the I2C tasks call it every frame. */
+void routing_switches_wiring (void);
 
 /** A channel's bits as last sent. */
 uint16_t routing_switches_get (uint8_t channel);

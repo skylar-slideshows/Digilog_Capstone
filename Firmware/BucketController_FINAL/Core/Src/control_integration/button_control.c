@@ -8,6 +8,8 @@
 #include "hardware_drivers/led_driver.h"
 #include "hardware_sets.h"
 #include "portmacro.h"
+#include "console_state_bucket.h"
+#include "FreeRTOS_apps/channel_display.h"
 
 static void update_toggle_button_val_from_info (
     SemaphoreHandle_t *out_mutex,
@@ -37,6 +39,12 @@ static void update_toggle_button_val_from_info (
  */
 #define RESET_HOLD_MS       2000U
 #define BYPASS_FLASH_MS     250U  // a bypassed section's button: on this long, then off this long
+#define NO_EQ_BLINK_MS      100U  // buckets 3 and 4 have no EQ: a press blinks the EQ button...
+#define NO_EQ_BLINKS        3U    // ...this many times
+
+static TickType_t s_no_eq_since[CHANNELS]; // when EQ was last pressed on a bucket without EQ
+static bool s_no_eq_blinking[CHANNELS];
+static bool s_eq_was_down[CHANNELS];
 
 typedef struct
 {
@@ -83,7 +91,7 @@ static void check_section_buttons (SemaphoreHandle_t *vals_mutex, channel_contro
     if (channel >= CHANNELS) return;
     const channel_controls *start = control_defaults();
 
-    if (held_long_enough(&s_eq_hold[channel], &(io->eq_button.button)))
+    if (held_long_enough(&s_eq_hold[channel], &(io->eq_button.button)) && console_state_has_eq())
     {
         xSemaphoreTake(*vals_mutex, portMAX_DELAY);
         vals->hf_control = start->hf_control;
@@ -115,7 +123,7 @@ static void check_section_buttons (SemaphoreHandle_t *vals_mutex, channel_contro
     if (eq_double || sends_double || comp_double)
     {
         xSemaphoreTake(*vals_mutex, portMAX_DELAY);
-        if (eq_double) vals->eq_off = !vals->eq_off;
+        if (eq_double && console_state_has_eq()) vals->eq_off = !vals->eq_off;
         if (sends_double) vals->sends_off = !vals->sends_off;
         if (comp_double) vals->comp_off = !vals->comp_off;
         xSemaphoreGive(*vals_mutex);
@@ -172,12 +180,30 @@ static void update_phantom_button (SemaphoreHandle_t *vals_mutex, channel_contro
 
 static void update_radio_buttons (SemaphoreHandle_t *vals_mutex, channel_controls *vals, channel_control_io_t *io)
 {
+    const uint8_t channel = channel_of(vals);
+    const bool has_eq = console_state_has_eq();
+    const bool eq_down = get_button_held(&(io->eq_button.button));
+    if (!has_eq)
+    {
+        // buckets 3 and 4: no EQ cards. SENDS is the knobs' default, and EQ can't be chosen
+        xSemaphoreTake(*vals_mutex, portMAX_DELAY);
+        if (vals->control_set_selection == EQ_CONTROL) vals->control_set_selection = SENDS_CONTROL;
+        xSemaphoreGive(*vals_mutex);
+        if (channel < CHANNELS && eq_down && !s_eq_was_down[channel]) // a new press: blink, and say so on the screen
+        {
+            s_no_eq_since[channel] = xTaskGetTickCount();
+            s_no_eq_blinking[channel] = true;
+            channel_display_no_eq_notice(channel);
+        }
+    }
+    if (channel < CHANNELS) s_eq_was_down[channel] = eq_down;
+
     channel_control_set_selection_t selection;
     if (get_button_held(&(io->send_button.button)))
     {
         selection = SENDS_CONTROL;
     }
-    else if (get_button_held(&(io->eq_button.button)))
+    else if (eq_down && has_eq)
     {
         selection = EQ_CONTROL;
     }
@@ -367,7 +393,14 @@ void update_channel_button_leds (
 
     // a bypassed section's button flashes, whether or not it's selected
     const bool flash_lit = ((xTaskGetTickCount() / pdMS_TO_TICKS(BYPASS_FLASH_MS)) & 1U) == 0U;
-    led_set_bool(io->eq_button.led, v.eq_off ? flash_lit : (v.control_set_selection == EQ_CONTROL));
+    bool eq_led = v.eq_off ? flash_lit : (v.control_set_selection == EQ_CONTROL);
+    if (channel < CHANNELS && s_no_eq_blinking[channel]) // no EQ here: a few quick blinks after a press
+    {
+        const TickType_t since = xTaskGetTickCount() - s_no_eq_since[channel];
+        if (since >= pdMS_TO_TICKS(2U * NO_EQ_BLINK_MS * NO_EQ_BLINKS)) s_no_eq_blinking[channel] = false;
+        else eq_led = ((since / pdMS_TO_TICKS(NO_EQ_BLINK_MS)) & 1U) == 0U;
+    }
+    led_set_bool(io->eq_button.led, eq_led);
     led_set_bool(io->comp_button.led, v.comp_off ? flash_lit : (v.control_set_selection == COMP_CONTROL));
     led_set_bool(io->send_button.led, v.sends_off ? flash_lit : (v.control_set_selection == SENDS_CONTROL));
 

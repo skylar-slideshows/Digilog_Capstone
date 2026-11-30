@@ -83,6 +83,8 @@ void Error_Handler(void);
 #define F2_ADC_GPIO_Port GPIOC
 #define LED_TEST_Pin GPIO_PIN_2
 #define LED_TEST_GPIO_Port GPIOF
+#define SHIFTREG_LAT_B1_Pin GPIO_PIN_0
+#define SHIFTREG_LAT_B1_GPIO_Port GPIOA
 #define F3_MB_Pin GPIO_PIN_1
 #define F3_MB_GPIO_Port GPIOA
 #define __USART2_TX_Pin GPIO_PIN_2

@@ -92,6 +92,7 @@ static bool other_channel_soloed (uint8_t channel)
 void control_voltage_update (uint8_t channel)
 {
     if (channel >= CHANNELS) return;
+    routing_switches_wiring(); // the routing latch pin depends on which bucket this is (once known)
     const bool other_soloed = other_channel_soloed(channel);
 
     // copy what's needed while holding the channel's lock, then do the maths without it. Zeroed first so

@@ -46,6 +46,16 @@
 
 static uint32_t half_cyc; // 177 cycles at 170MHz/480kHz
 
+// the routing board's latch: PA0 on bucket 1, PC5 on the others (set by routing_switches.c once it's known)
+static GPIO_TypeDef *s_lat_port;
+static uint16_t s_lat_pin;
+
+void shiftreg_set_latch (GPIO_TypeDef *port, uint16_t pin)
+{
+    s_lat_port = port;
+    s_lat_pin = pin;
+}
+
 // Push-pull output at the fastest slew; CubeMX already enabled the port clock and set the pin low
 static void pin_out_fast (GPIO_TypeDef *port, uint32_t pin)
 {
@@ -113,9 +123,10 @@ void latch_out(bool led)
     } else {
         SHIFTREG_Clock_GPIO_Port->BSRR = PIN_RST(SHIFTREG_Clock_Pin);
         wait_half();
-        SHIFTREG_LAT_GPIO_Port->BSRR = PIN_SET(SHIFTREG_LAT_Pin);
+        if (s_lat_port == NULL) return; // which pin is the latch isn't known yet
+        s_lat_port->BSRR = PIN_SET(s_lat_pin);
         wait_half();
-        SHIFTREG_LAT_GPIO_Port->BSRR = PIN_RST(SHIFTREG_LAT_Pin);
+        s_lat_port->BSRR = PIN_RST(s_lat_pin);
     }
 }
 
@@ -156,9 +167,8 @@ void shiftreg_init(void)
 
     pin_out_fast(SHIFTREG_Data_GPIO_Port, SHIFTREG_Data_Pin); // initialize the pins needed - serial data
     pin_out_fast(SHIFTREG_Clock_GPIO_Port, SHIFTREG_Clock_Pin); // serial clock
-    pin_out_fast(SHIFTREG_LAT_GPIO_Port, SHIFTREG_LAT_Pin); // latch pin
+    // the latch (PA0 or PC5, depending on the bucket) is set up by routing_switches.c once that's known
     SHIFTREG_Data_GPIO_Port->BSRR = PIN_RST(SHIFTREG_Data_Pin);
     SHIFTREG_Clock_GPIO_Port->BSRR = PIN_RST(SHIFTREG_Clock_Pin);
-    SHIFTREG_LAT_GPIO_Port->BSRR = PIN_RST(SHIFTREG_LAT_Pin);
 
 }

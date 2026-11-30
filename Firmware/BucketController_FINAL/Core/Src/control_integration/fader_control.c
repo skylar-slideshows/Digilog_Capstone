@@ -18,6 +18,13 @@ static inline uint16_t s_scalar_to_uint16 (s_scalar_control_t in)
 
 extern channel_control_io_t channel_controls_io[CHANNELS];
 
+void fader_control_f1_touch_pc5 (bool pc5)
+{
+    fader_info_t *f = &(channel_controls_io[1].fader);
+    f->touch_sensor_port = pc5 ? GPIOC : F1_TOUCH_GPIO_Port;
+    f->touch_sensor_pin = pc5 ? GPIO_PIN_5 : F1_TOUCH_Pin;
+}
+
 bool fader_control_touched (uint8_t channel)
 {
 #if FADERS_CONNECTED

@@ -69,6 +69,15 @@ bool console_state_solo (void);
 /** True once the master has told this bucket its channels (only then are panel changes reported) */
 bool console_state_from_master (void);
 
+/** False on buckets 3 and 4 (channels 09-16), which are built without EQ cards. True on buckets 1 and 2,
+ *  in solo mode (bucket 1), and while it isn't known yet. */
+bool console_state_has_eq (void);
+
+/** Which routing-board latch wiring this bucket has (a hardware quirk): 1 = bucket 1's (latch on PA0,
+ *  PC5 is fader 1's touch) - bucket 1 from the master, or solo mode; 0 = the others' (latch on PC5);
+ *  -1 = not known yet. */
+int8_t console_state_wiring (void);
+
 /** Which bucket this is: 0 on CS_Bucket0 ... 3 on CS_Bucket3, or 0xFF until known */
 uint8_t console_bucket (void);
 

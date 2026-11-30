@@ -596,6 +596,15 @@ static void popup_shapes (const channel_screen_state_t *s, int16_t y, int16_t la
                           ui_text_t *texts, uint8_t *text_count)
 {
     rects[(*rect_count)++] = (ui_rect_t){0, y, UI_SCREEN_W - 1, last, background(s)};
+    if (s->popup_sub != NULL) // a notice: two smaller lines in the same space
+    {
+        const char *line1 = s->popup_text != NULL ? s->popup_text : "";
+        texts[(*text_count)++] = (ui_text_t){(int16_t)((UI_SCREEN_W - ui_text_width(line1, CH_TEXT_SIZE)) / 2),
+                                             (int16_t)(y + 1), CH_TEXT_SIZE, s->popup_rgb, line1};
+        texts[(*text_count)++] = (ui_text_t){(int16_t)((UI_SCREEN_W - ui_text_width(s->popup_sub, 16)) / 2),
+                                             (int16_t)(y + 1 + CH_TEXT_SIZE), 16, s->popup_rgb, s->popup_sub};
+        return;
+    }
     texts[(*text_count)++] = popup_text(s, (int16_t)(y + 1));
 }
 

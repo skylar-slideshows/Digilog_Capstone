@@ -144,6 +144,12 @@ void update_control_leds (uint8_t channel);
 bool fader_control_touched (uint8_t channel);
 
 /**
+ * @brief Fader 1's touch input: PC5 on bucket 1 (where PC5 isn't the routing latch), F1_TOUCH (PB2) on the
+ * others. Called by routing_switches_wiring().
+ */
+void fader_control_f1_touch_pc5 (bool pc5);
+
+/**
  * @brief Every control's value at startup. Knob resets (double click) and the EQ reset (hold the EQ button)
  * go back to these.
  */

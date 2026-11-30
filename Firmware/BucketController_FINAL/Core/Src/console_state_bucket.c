@@ -91,6 +91,19 @@ bool console_state_from_master (void)
     return s_from_master;
 }
 
+bool console_state_has_eq (void)
+{
+    if (!s_from_master) return true;  // solo mode is bucket 1; unknown: assume the EQ is there
+    return s_first < 2U * CHANNELS + 1U; // channels 01-08 (buckets 1 and 2); 09-16 have no EQ cards
+}
+
+int8_t console_state_wiring (void)
+{
+    if (s_solo) return 1;                     // no master: taken as bucket 1
+    if (!s_from_master) return -1;            // not known yet
+    return s_first == 1U ? 1 : 0;
+}
+
 uint8_t console_bucket (void)
 {
     const uint8_t first = s_first;

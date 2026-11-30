@@ -79,4 +79,8 @@ void led_shiftreg_init(void);
 */
 void shiftreg_init(void);
 
+/** The routing board's latch pin (it depends on which bucket this is: routing_switches.c sets it). Until it's
+ *  set, latch_out(false) doesn't pulse anything. */
+void shiftreg_set_latch (GPIO_TypeDef *port, uint16_t pin);
+
 #endif

@@ -58,6 +58,17 @@ typedef struct
 } shown_t;
 
 static shown_t s_shown[CHANNELS];
+
+#define NO_EQ_NOTICE_MS 1500U // how long "NO EQ / on this channel" stays up
+static volatile TickType_t s_no_eq_at[CHANNELS];
+static volatile bool s_no_eq[CHANNELS];
+
+void channel_display_no_eq_notice (uint8_t channel)
+{
+    if (channel >= CHANNELS) return;
+    s_no_eq_at[channel] = xTaskGetTickCount();
+    s_no_eq[channel] = true;
+}
 static channel_views_t s_views[CHANNELS]; // each screen's worked-out EQ graph and sends window (only this task draws)
 
 static channel_eq_band_t eq_band (const eq_band_control_t *band)
@@ -287,7 +298,22 @@ static void update_display (uint8_t display, bool flash_on)
 
     char popup[sizeof(shown->popup)] = "";
     uint32_t popup_rgb = 0;
-    const channel_popup_where_t where = popup_for(channel, &v, popup, sizeof(popup), &popup_rgb);
+    channel_popup_where_t where = popup_for(channel, &v, popup, sizeof(popup), &popup_rgb);
+    const char *popup_sub = NULL;
+    if (s_no_eq[channel]) // EQ pressed on a bucket without EQ: say so, over any value pop-up
+    {
+        if ((TickType_t)(xTaskGetTickCount() - s_no_eq_at[channel]) < pdMS_TO_TICKS(NO_EQ_NOTICE_MS))
+        {
+            where = CH_POPUP_TOP;
+            snprintf(popup, sizeof(popup), "NO EQ");
+            popup_sub = "on this channel";
+            popup_rgb = UI_RGB(0xFF, 0xFF, 0xFF);
+        }
+        else
+        {
+            s_no_eq[channel] = false;
+        }
+    }
 
     channel_screen_state_t now = {
         .number = console_channel_number(channel), // 01-16 across the console, once the master has said
@@ -308,6 +334,7 @@ static void update_display (uint8_t display, bool flash_on)
         .pan_fill = channel_screen_pan_fill(v.output_pan),
         .popup = where,
         .popup_text = shown->popup, // filled in below once it's known what changed
+        .popup_sub = popup_sub,
         .popup_rgb = popup_rgb,
     };
     const channel_eq_t eq = {
@@ -461,6 +488,8 @@ static void update_display (uint8_t display, bool flash_on)
 }
 
 static volatile bool s_ready; // every screen has had its first full frame
+
+
 
 bool channel_display_ready (void)
 {
