@@ -535,77 +535,200 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 \section{Results}
 \subsection{Analog Performance Metrics}
 
-\subsubsection{Linearity / Distortion}
+For all these metrics, a full channel signal path was tested from input to mix bus. A portable high-definition audio AD/DA converter was used (a Focusrite Scarrlet Solo 3rd Generation), along with PluginDoctor, a computer program from DDMF software (CITE). This setup was used for most measurements, rather than an oscilloscope, since it allows us to easily input and output double ended, differential signals. Wiring between pieces of professional audio equipment tends to be double ended to improve noise rejection, and the highly sensitive measurements here are the closest to their real-world performance with a double ended line level input.
+
+The output of the converter was connected to the line input jack of the channel we were measuring. The console output was taken off of the mix bus summing nodes and sent to the converter input. The mix bus summing nodes are differential to protect from build up of common mode noise, since it physically spans across multiple boards in the console. All channels were populated, and the other channels were left UNMUTED  but with no input, connected to the mix bus with unity gain, forcing us to factor in the quiescent noise contribution of the 15 other channels. 
+
+\subsubsection{Frequency Response}
+
+Before plugging the signal into the console input, we ran a loopback test, feeding the output of the converter straight back into its input, so we could factor out the contributions of the converter itself if needed, isolating our figures to the console only. With the loop set up, the input gain of the converter was set to achieve unity gain, factoring out the gain applied by the converter for all future measurements. This initial loopback test showed that the converter itself has a very flat frequency response.
 
 	\begin{figure}[H]
 	\centering
-	\includegraphics[width=0.6\textwidth]{images/thd1k/1_set0} 
-	\caption{TEST}
+	\includegraphics[width=0.5\textwidth]{images/plugindr/loopback_flat} 
+	\caption{Loopback test}
 	\end{figure}
+	
+	Unless otherwise stated, all audio conversion for testing was done at 44.1kHz sample rate, with 24 bits per sample giving negligible quantization noise. Once the conversion stages had a net gain of 0, we added the console signal path to the chain as described above. The EQ card was in the chain, but all bands were set to 0dB.
+	
+			\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/plugindr/test_scarrlet} 
+	\caption{Our testing setup, with the red wire (converter output) going to the console input and the white wire taking the balanced signal from the mix bus to the converter input}
+	\end{figure}
+	
+	The input gain of the console was then adjusted to reach unity gain, and below is the frequency response we observed.
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/thd1k/1_set0} 
+	\caption{Full signal chain frequency response with unity gain and flat EQ}
+	\end{figure}
+	
+	Compared to Figure 9, the console's response begins rolling off slightly on the low end at 50Hz losing about half a dB by the time it hits 20Hz, and on the high end, it looses about half a dB from 5kHz to 20kHz. It is still pretty flat with only +/- 0.1dB from 60Hz to 4kHz. Additionally, the frequency response curve is quite a bit more fuzzy and variant compared to Figure 9. This is probably due to noise and the fact that we were using impulse response (sending an audio range delta function into the console) rather than a sine frequency sweep. The very steep drop at the very top of the bandwidth is due to the converter's filter to obey Nyquist-Shannon. 
+	
+	To test higher frequencies, the converter was set to its maximum sample rate of 192kHz, giving a maximum frequency measurement of 96kHz. We can see that there is a slight drop after 15kHz, but it is not too dramatic. The frequency response cleanly spans at least a full 3 decades from 96Hz to 96kHz. To measure higher frequencies, we would need an oscilloscope and waveform generator, but all frequencies above 20kHz are arguably irrelevant for audio applications.
+	
+	
+		\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/plugindr/flat_192k} 
+	\caption{High frequency response of the channel signal chain}
+	\end{figure}
+	
+	The frequency response is practically flat, not deviating for 0.1dB for most of the audio range. This makes the response comparable to high-end professional audio equipment, but maybe a tiny bit narrower. 0.1dB changes in response are far below perceivable changes in size, but the roll offs on either end could probably be pushed away with more careful capacitor selection and more conservative use of capacitors to couple between gain stages.
+	
+	For comparison, Neve specifies its current consoles at typically +/-0.1dB from 20Hz to 20kHz (CITE), SSL quotes +0/-0.3dB for the Origin's mix buses (CITE), and API rates its 212L preamp at 0/-0.3dB from 30Hz to 20kHz (CITE). This design's flatness is within those tolerances, though their bandwidth often extends further beyond the audio range.
+
+
+
+\subsubsection{Distortion}
+
+Distortion in all kinds of signal processing is often reported as Total Harmonic Distortion (THD), which is the POWER percentage contribution of added harmonics, compared to the total POWER of the signal. Like the frequency response tests, we need to get a baseline figure of the converter itself, so the loopback was performed just like before, with net unity gain from the conversion stages. Sending a reasonably sized 1kHz sine wave out and back in through the converter produced the following response. We use -6dB, which is a quarter the power of the full scale power, to keep the test signals safely away from the audio rails to prevent clipping. Clipping would unfairly inflate THD (we test deliberate clipping later), and the audio engineer would naturally want to compensate by turning down the input gain or the signal itself.
+
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/plugindr/loopback_test} 
+	\caption{Loopback test with response to 1kHz at -6dB}
+	\end{figure}
+	
+	We can see with the converter alone, the only visible harmonic is a tiny bit of the 3rd harmonic (3kHz), with a power ratio of -104.4dB. In percent, this is:
+	
+	\[  THD\% = 10^{\frac{-104.4dB}{20}} = 0.0006\%  \]
+	
+	Thus, the converter is extremely linear and has negligible distortion. THD+N is the THD but also factoring in the power of the non-harmonic noise. It is still pretty low, since the converter also has a very low noise floor around -130dB.
+	
+	Next, we added the full console signal path to the loop, as before, keeping unity net console gain and a flat but enabled EQ, and we obtained the following response.
+		
+		
 	
 	\begin{figure}[H]
 	\centering
 	\includegraphics[width=0.6\textwidth]{images/thd1k/2_m6db} 
-	\caption{TEST}
+	\caption{-6dB 1kHz signal with full channel path and unity gain, flat EQ}
 	\end{figure}
+	
+	At the output with a -6dB 1kHz sine wave, the power ratio (harmonic distortion only) is -92dB.
+	
+		\[  THD\% = 10^{\frac{-92dB}{20}} = 0.0025\%  \]
+		
+		This figure is higher than the converter, but it is still very good for a complex signal chain like this, and I was surprised at the performance. In the graph, a small amount of 3rd harmonic (and maybe 2nd harmonic?) can be seen.
+		
+		For comparison, Neve quotes THD+N of typically 0.001\% to 0.004\% at 1kHz for its current Genesys and 8424 consoles (CITE), SSL quotes below 0.003\% at +20dBu through the channel EQ of its Origin console (CITE), and API rates its 212L preamplifier at 0.02\% at +4dBu and 2kHz (CITE). These are THD+N figures measured at each manufacturer's own levels, so they are not a direct comparison with the THD measured here, but they place 0.0025\% comfortably within the range of professional consoles.
+		
+		We then repeated this test with 100Hz and 10kHz signals.
+		\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/plugindr/thd100} 
+	\caption{-6dB 100Hz signal with full channel path and unity gain, flat EQ}
+	\end{figure}
+	
+	\[  THD\% = 10^{\frac{-82.2dB}{20}} = 0.0078\%  \]
+	
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/plugindr/thd10k} 
+	\caption{-6dB 10kHz signal with full channel path and unity gain, flat EQ}
+	\end{figure}
+	
+	\[  THD\% = 10^{\frac{-91.4dB}{20}} = 0.0027\%  \]
+	
+	We see that in middle and high ranges, distortion seems to stay very low, but with lower frequencies there is a bit more distortion, which is likely due to capacitors directly in the signal path, which hold more energy at lower frequencies.
+		
+		
+		However, this test is pretty forgiving since the test signal is quiet and does not push any limits. Next, we doubled the signal power to -3dB. We observed that the THD also roughly doubled in power RATIO to -85.1dB, meaning that absolute distortion power quadrupled when the signal doubled in absolute power. 
+		
+		\[  THD\% = 10^{\frac{-85.1dB}{20}} = 0.0055\%  \]
+		
+		In this measurement, we can clearly see 2nd and 3rd harmonics, but this figure is still pretty good.
 	
 	\begin{figure}[H]
 	\centering
 	\includegraphics[width=0.6\textwidth]{images/thd1k/3_m3db} 
-	\caption{TEST}
+	\caption{-3dB 1kHz signal with full channel path and unity gain, flat EQ}
 	\end{figure}
+	
+	Next, we wanted to intentionally clip the console to observe its clipping behavior. To clip inside the signal chain of the console (which can swing +/-15V) while not clipping the converter on the way back required that we increase the console's input gain until clipping began with a full scale unity gain signal (the largest the D/A can output without clipping) coming out of the converter. Then, we turned back down the converter input gain coming in back from the console to avoid clipping the A/D converter. This way, all clipping occurred in the console's signal chain.
 	
 	\begin{figure}[H]
 	\centering
 	\includegraphics[width=0.6\textwidth]{images/thd1k/4_0_clip} 
-	\caption{TEST}
+	\caption{Intentional clipping}
 	\end{figure}
 	
+	The clipping response shows a strong preference for odd harmonics, indicating that the clipping is symmetric, i.e. the signal is running into the + and - voltage limits about the same amount. There is a small second harmonic still that has barely changed size compared to no clipping. This suggests that the 2nd harmonic's source is different than clipping or non-linearities as the transistors near the edges of their amplification ranges. Specifically, the VCAs we are using are known to add second harmonic distortion when audio couples into the control voltages. The good performance with an unclipped signal is therefore mostly due to the PCB design to keep audio and control voltages away from each other and using techniques to reduce crosstalk.
+	
+	We also were able to observe that the clipping onset is very sudden (hard knee). When we kept the setup exactly the same as the clipping one above but backed off the test signal by -0.35dB, the distortion dropped substantially. Between -0.35dB and 0dB, all of those odd harmonics come in very quickly. We do need to note that even at 0dB, the odd harmonics were relatively quiet, so only the very peak of the wave was ever clipping.
+		
 	\begin{figure}[H]
 	\centering
 	\includegraphics[width=0.6\textwidth]{images/thd1k/5_quick_trans_into_clip} 
-	\caption{TEST}
+	\caption{Reducing test signal by 0.35dB, showing the quick transition into clipping}
 	\end{figure}
+	
+	
+	Next, we wanted to see how much distortion the channel fader (the "main" VCA) contributed when pushed to its gain limit, but without clipping. We pushed both the input gain and the channel output gain (the fader) to the maximum values of about +10dB and +12dB respectively. We then reduced the size of the test signal until the whole chain stopped clipping. This shows us if we push the VCAs to add a lot of gain without clipping, do they accentuate distortion more? Note that in the figure below, we had to reduce the signal to about -15dB to keep it from clipping the A/D converter on the way back in.
 	
 	\begin{figure}[H]
 	\centering
 	\includegraphics[width=0.6\textwidth]{images/thd1k/6_max_ingain_THD} 
-	\caption{TEST}
+	\caption{Clean high gain VCA test with 1kHz test signal}
 	\end{figure}
+	
+	With this configuration, we saw that the power ratio of the distortion to total power was a bit higher: -74.1dB, with the second harmonic being most prominent, which is the signature of the VCAs' nonlinearities. We see that when the VCAs are pushed to their limits of applying clean gain, they do increase in distortion quite significantly.
+	
+	\[  THD\% = 10^{\frac{-74.1dB}{20}} = 0.02\%  \]
+	
+	The final test involved testing the distortion contribution of the equalizer circuit. Thus far, the EQ has been left flat, so the outputs of its filters, however nonlinear they may be, were never added to the signal. To make an unbiased THD test with the EQ, two opposing bands were used.
 	
 	\begin{figure}[H]
 	\centering
 	\includegraphics[width=0.6\textwidth]{images/thd1k/7_boost1k} 
-	\caption{TEST}
+	\caption{HMF Band set to 1kHz, with +7.5dB}
 	\end{figure}
 	
 	\begin{figure}[H]
 	\centering
 	\includegraphics[width=0.6\textwidth]{images/thd1k/8_cut1k} 
-	\caption{TEST}
+	\caption{LMF Band set to 1kHz, with -7.5dB}
 	\end{figure}
 	
 	\begin{figure}[H]
 	\centering
 	\includegraphics[width=0.6\textwidth]{images/thd1k/9_cancel} 
-	\caption{TEST}
+	\caption{Both bands together roughly cancel out}
 	\end{figure}
+	
+	Having both of these bands on at the same time, with similar Q and frequency but opposite gains essentially leads to a flat net response. However, now, filter outputs are getting added to the signal twice. Since the equalizer applies each band individually, the signal gets the HMF filter output added to it first, and then, it gets the LMF filter output added to it, with the phase flipped. They were not exactly the same frequency, so the harmonics could not phase cancel. It's not like the EQ computes the net curve and applies that curve in once step.
 	
 	\begin{figure}[H]
 	\centering
 	\includegraphics[width=0.6\textwidth]{images/thd1k/10_thd_EQ} 
-	\caption{TEST}
+	\caption{EQ test THD}
 	\end{figure}
 	
-\subsubsection{Frequency Response}
+		\[  THD\% = 10^{\frac{-78.5dB}{20}} = 0.012\%  \]
+	
+	This test showed that the EQ is a bit more nonlinear than the rest of the signal chain. We see a clear added 2nd harmonic and subtracted 4th harmonic. However, it is still pretty low distortion, especially given that we used +/-7.5dB bells which are relatively aggressive for practical use. The gain of each band just scales the filter output before it is added to the signal, so more gain  adds more filter distortion into the signal.
+	
+	Overall, the distortion performance of this prototype console is very good. Existing designs of the few products like this use MDACs, since they are supposed to be more transparent. However, we have just shown that high quality VCAs (which still cost less than MDACs) and good PCB design gets close to and can beat some MDAC designs. More importantly, compared to a traditional console with no digital control at all, the figures are very comparable, showing that we haven't sacrificed audio quality to add this digital control system. The EQ circuit is a bit more "colorful" and nonlinear than the rest of the signal path, but it is reasonable, and circuitry that adds pleasant distortion is often preferred by mixing engineers.
+	
+	For reference, popular classic equalizers are specified with considerably more distortion than this. Pulse Techniques rated the original Pultec EQP-1A at 0.15\% at +10dBm (CITE), API specifies the 550A at a maximum of 0.05\% THD at +4dBm (CITE), and AMS Neve specifies the 1073 at no more than 0.07\% at +20dBu (CITE). Modern clean designs go much lower, such as Neve's 88RS equalizer at below 0.004\% THD+N (CITE). Although these figures are measured at different levels and settings, the 0.012\% measured here with two aggressive bands active sits between the classic colorful designs and the modern transparent designs. I believe this makes our EQ relatively versatile, which is important for a console utility all-purpose EQ.
 
-	\begin{figure}[H]
+\subsubsection{Noise}
+
+With the loopback tests earlier, we found that the converter has a noise floor around -130dB. We then measured the loudness of the console output with all quiescent inputs.
+
+\begin{figure}[H]
 	\centering
-	\includegraphics[width=0.5\textwidth]{images/cv_buffer_1_scaler} 
-	\caption{TEST}
+	\includegraphics[width=0.6\textwidth]{images/plugindr/NOISE_FLOOR} 
+	\caption{"Muting" the test signal by putting to -50dB at 20Hz shows a noise floor that sits around -115dB. This is with all the other channels unmuted and also having their quiescent outputs feeding the mix bus.}
 	\end{figure}
 	
-\subsubsection{Noise}
+	The noise floor visible in the spectrum above is around -115dB. However, the FFT (used here) spreads the noise across thousands of frequency bins, so this per-bin floor is much lower than the total noise across the audio band. To compare with published specifications, the noise has to be summed from 20Hz to 20kHz and referred to an absolute level in dBu, which gives about -78dBu for this console by comparing the THD+N figures of the console with the THD+N of the loopback of just the converters. For comparison, AMS Neve quotes below -90dBu at the direct outputs of the Genesys (CITE) and below -88dBu at those of the 8424 (CITE), SSL quotes below -83dBu for the mix bus of its XL-Desk (CITE), and API specifies a signal-to-noise ratio of 118dB below the +28dBu maximum output of The Box II, or about -90dBu (CITE).
+	
+	It is a bit noisier than most high end consoles, probably because it doesn't have a metal case to block external emissions from entering, and the digital section is not physically separated from the analog circuitry very much. To show off the inside of the console for this prototype, we decided noise was not a huge priority, so we used a clear acrylic case which does not shield EMI. For a real product, to improve this figure, the analog and digital sections can be placed in physically separate metal cases.
+
+	
 \subsubsection{Temperature Drift Compensation}
 
 \subsection{Instant Recall, Automation, and Saving}
