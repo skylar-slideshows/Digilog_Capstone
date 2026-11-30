@@ -19,7 +19,9 @@
   *          K4, B0-B3   the screen's knob and buttons: collected as events for the screen
   *                  (control_take_screen_input). B0-B3 light while held, and as the screen
   *                  asks (control_set_screen_leds).
-  *          B4-B6   no function yet: each toggles a flag and its LED.
+  *          B4 SHIFT, B5 CTRL   held, not toggles (lit while held): with SEL on the buckets, SHIFT
+  *                  selects a range and CTRL adds or removes channels (mix/console_sel.c); with CTRL
+  *                  held every knob turns very finely. B6: AUTO REC.
   **********************************************************************************
 */
 
@@ -102,6 +104,10 @@ void control_set_aux_returns (const uint16_t level[AUX_RETURNS], const bool to_m
 void control_set_aux_level (uint8_t index, uint16_t level);
 void control_set_aux_to_mix (uint8_t index, bool to_mix);
 
+
+/** CTRL (B5) / SHIFT (B4) held right now. Any task. */
+bool control_ctrl_held (void);
+bool control_shift_held (void);
 
 /*=============================== SCREEN INPUTS ================================*/
 

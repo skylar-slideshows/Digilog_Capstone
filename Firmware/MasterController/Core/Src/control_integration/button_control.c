@@ -11,7 +11,7 @@
   *        - B0-B3: the screen's buttons, counted for the screen; lit while held, and lit or
   *          blinking as the screen asks (control_set_screen_leds)
   *        - B6: AUTO REC (mix/automation.c; AUTO_REC_BUTTON): lit when on, flashing while it records
-  *        - B4, B5: no function yet, each toggles a flag and its light
+  *        - B4 SHIFT, B5 CTRL: held, not toggled; lit while held (control_ctrl_held, control_shift_held)
   **********************************************************************************
 */
 
@@ -59,6 +59,17 @@ static const daw_button_t TRANSPORT_SENDS[TRANSPORT_BUTTONS] = {
 enum { T_PLAY = 0, T_STOP, T_REC, T_FRW, T_FF };
 
 static bool s_transport_held[TRANSPORT_BUTTONS]; // as last sent to the DAW (I2C task only)
+static volatile bool s_ctrl_held, s_shift_held;  // B5, B4 right now
+
+bool control_ctrl_held (void)
+{
+    return s_ctrl_held;
+}
+
+bool control_shift_held (void)
+{
+    return s_shift_held;
+}
 
 static void update_transport_buttons (master_control_io_t *io)
 {
@@ -85,7 +96,7 @@ void update_button_values (SemaphoreHandle_t *vals_mutex, master_controls *vals,
         if (vals->insert != before) control_touched(TOUCHED_INSERT, 0); // only this task writes it
     }
 
-    // AUTO REC (B6); B4, B5: no function yet
+    // AUTO REC (B6); SHIFT (B4) and CTRL (B5) count only while held
     for (uint8_t i = 0; i < USER_BUTTONS; i++)
     {
         if (i == AUTO_REC_BUTTON)
@@ -93,7 +104,13 @@ void update_button_values (SemaphoreHandle_t *vals_mutex, master_controls *vals,
             if (update_button(&(io->user_button[i].button)) == BUTTON_PRESSED) automation_rec_toggle();
             continue;
         }
-        update_toggle_button_val_from_info(vals_mutex, &(io->user_button[i].button), &(vals->user_button[i]));
+        (void)update_button(&(io->user_button[i].button)); // keeps its press tracking current
+        const bool held = get_button_held(&(io->user_button[i].button));
+        if (i == CTRL_BUTTON) s_ctrl_held = held;
+        else if (i == SHIFT_BUTTON) s_shift_held = held;
+        xSemaphoreTake(*vals_mutex, portMAX_DELAY);
+        vals->user_button[i] = held;
+        xSemaphoreGive(*vals_mutex);
     }
 
     // B0-B3: the screen's

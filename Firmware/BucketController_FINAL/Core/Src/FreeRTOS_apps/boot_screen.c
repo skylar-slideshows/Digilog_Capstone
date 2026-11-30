@@ -10,6 +10,7 @@
 #include "FreeRTOS_apps/boot_screen.h"
 #include "FreeRTOS_apps/channel_display.h"
 #include "FreeRTOS_apps/displays.h"
+#include "ui/ui_render.h"
 #include "FreeRTOS_apps/master_link.h"
 #include "hardware_drivers/led_driver.h"
 #include "console_state_bucket.h"
@@ -50,12 +51,29 @@ static void boot_task (void *argument)
 {
     (void)argument;
 
-    // 1. the picture, the screens fading in (the knob LEDs stay dark)
-    for (uint8_t d = 0; d < DISPLAY_COUNT; d++) displays_draw_image(d, 0, 0, &digilog);
+    // 1. the picture, with the firmware version small in its bottom-right corner (the picture is black
+    //    there), the screens fading in (the knob LEDs stay dark)
+    const uint8_t size = 12;
+    const int16_t w = (int16_t)ui_text_width(FIRMWARE_VERSION, size);
+    const ui_text_t version = {(int16_t)(UI_SCREEN_W - 4 - w), (int16_t)(UI_SCREEN_H - 4 - size), size, UI_RGB(0xA0, 0xA0, 0xA0), FIRMWARE_VERSION};
+    const ui_region_t corner = {
+        .x0 = version.x, .y0 = version.y, .x1 = UI_SCREEN_W - 5, .y1 = UI_SCREEN_H - 5,
+        .background = UI_RGB(0, 0, 0),
+        .texts = &version,
+        .text_count = 1,
+    };
+    for (uint8_t d = 0; d < DISPLAY_COUNT; d++)
+    {
+        displays_draw_image(d, 0, 0, &digilog);
+        displays_draw_region(d, &corner);
+    }
+    const TickType_t shown_at = xTaskGetTickCount();
     fade_screens(0, 1000, BOOT_FADE_IN_MS);
 
-    // 2. until the master has given us our channels, or BOOT_MASTER_TIMEOUT_MS after start-up
+    // 2. until the master has given us our channels, or BOOT_MASTER_TIMEOUT_MS after start-up; and the
+    //    picture stays up at least BOOT_LOGO_MIN_MS however quickly the master answers
     while (!console_state_known() && xTaskGetTickCount() < pdMS_TO_TICKS(BOOT_MASTER_TIMEOUT_MS)) osDelay(20);
+    while ((TickType_t)(xTaskGetTickCount() - shown_at) < pdMS_TO_TICKS(BOOT_LOGO_MIN_MS)) osDelay(20);
     if (!console_state_known())
     {
         // channels 01-04, NO MASTER along the bottom of the screens. The link keeps saying hello, so a

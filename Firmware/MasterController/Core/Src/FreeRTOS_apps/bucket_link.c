@@ -12,6 +12,9 @@
 #include "mix/mix_state.h"
 #include "mix/automation.h"
 #include "FreeRTOS_apps/remote_cmd_handler.h"
+#include "FreeRTOS_apps/alerts.h"
+#include "mix/console_sel.h"
+#include "control_integration/control_interface.h"
 #include "CONFIG.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -37,8 +40,17 @@ typedef struct
     bool want_base;            // %base% goes out in the next window
     volatile uint8_t names;    // bit per local channel: its name still to send
     volatile bool want_dump;   // %dump% in the next window
+    bool want_sel;             // its part of the selection goes with %base%
+    // the check every BUCKET_PING_MS (see check_answering)
+    bool connected_once;       // it has answered since start-up
+    TickType_t ping_at;        // next check
+    bool ping_retry;           // the last check failed: checking again BUCKET_PING_RETRY_MS after it
+    bool lost_alerted;         // "stopped answering" is on the screen (until it answers again)
+    uint32_t chips_alerted;    // the I2C chips last reported missing (all ones: none)
     bucket_link_stats_t stats;
 } link_t;
+
+#define SW_SOLO 4 // sw id of SOLO
 
 static link_t s_link[BUCKET_COUNT];
 static char s_names[CONSOLE_CHANNELS][CHANNEL_NAME_MAX + 1]; // from the app; "" for none
@@ -50,7 +62,7 @@ static SemaphoreHandle_t s_send_lock; // bucket_link_send from more than one tas
 static StaticSemaphore_t s_send_lock_mem;
 
 
-static uint32_t s_stack[512];
+static uint32_t s_stack[768];
 static StaticTask_t s_tcb;
 static TickType_t s_started;
 
@@ -97,9 +109,11 @@ static void take_report (uint8_t bucket, const char *r, const char *end, TickTyp
         if (read_number(&p, end, CONSOLE_CHANNELS - 1U, &ch) && read_number(&p, end, CTRL_IDS - 1U, &id) &&
             read_number(&p, end, 65535U, &value))
         {
+            const uint16_t before = mix_state_knob((uint16_t)ch, (uint8_t)id);
             if (!automation_record((uint16_t)ch, (uint8_t)id, (uint16_t)value, (uint32_t)when, AUTOMATION_REPORT_LATENCY_MS))
             {
                 mix_state_set_knob((uint16_t)ch, (uint8_t)id, (uint16_t)value);
+                console_sel_knob_moved((uint16_t)ch, (uint8_t)id, before, (uint16_t)value); // the other selected channels follow
             }
             remote_report(app, (uint16_t)snprintf(app, sizeof(app), "$ud %u %u %u^", (unsigned)ch, (unsigned)id, (unsigned)value));
         }
@@ -114,17 +128,28 @@ static void take_report (uint8_t bucket, const char *r, const char *end, TickTyp
         uint8_t v = (uint8_t)(*p - '0');
         const bool two = p + 1 < end && (p[1] == '0' || p[1] == '1');
         if (two) v = (uint8_t)(v * 2U + (uint8_t)(p[1] - '0'));
-        if (!automation_record((uint16_t)ch, AUTO_LANE_SW(id), v, (uint32_t)when, AUTOMATION_REPORT_LATENCY_MS))
+        const bool recorded = automation_record((uint16_t)ch, AUTO_LANE_SW(id), v, (uint32_t)when, AUTOMATION_REPORT_LATENCY_MS);
+        if (!recorded || id == SW_SOLO) // SOLO always: it decides which channels every bucket keeps in the mix
         {
             mix_state_set_switch((uint16_t)ch, (uint8_t)id, v);
         }
         remote_report(app, (uint16_t)snprintf(app, sizeof(app), "$sw %u %u %.*s^", (unsigned)ch, (unsigned)id, two ? 2 : 1, p));
     }
-    else if (end - r >= 5 && strncmp(r, "sel ", 4) == 0)
+    else if (end - r >= 5 && strncmp(r, "sel ", 4) == 0) // the bucket's own selection (the master normally sets it)
     {
         p = r + 4;
-        if (*p == '-') mix_state_set_bucket_select(bucket, -1); // none of its channels
-        else if (read_number(&p, end, CONSOLE_CHANNELS - 1U, &ch)) mix_state_set_bucket_select(bucket, (int16_t)ch);
+        if (*p == '-') console_sel_bucket_reported(bucket, -1); // none of its channels
+        else if (read_number(&p, end, CONSOLE_CHANNELS - 1U, &ch)) console_sel_bucket_reported(bucket, (int16_t)ch);
+    }
+    else if (end - r > 5 && strncmp(r, "selp ", 5) == 0) // SEL pressed: the selection across the console
+    {
+        p = r + 5;
+        if (read_number(&p, end, CONSOLE_CHANNELS - 1U, &ch)) console_sel_press((uint16_t)ch);
+    }
+    else if (end - r > 6 && strncmp(r, "xsolo ", 6) == 0) // SOLO double tapped: this channel alone
+    {
+        p = r + 6;
+        if (read_number(&p, end, CONSOLE_CHANNELS - 1U, &ch)) console_sel_exclusive_solo((uint16_t)ch);
     }
 }
 
@@ -132,6 +157,36 @@ static void take_report (uint8_t bucket, const char *r, const char *end, TickTyp
  * Looks at what a bucket sent back in a window. Returns true for a valid packet (and acts on it);
  * false for nothing (no bucket, or a bucket with nothing loaded) or anything that didn't check out.
  */
+/** A bucket's hello says which of its 32 I2C chips answered at its start-up (bit bus*8+n: n 0-2 the MCP23017s
+ *  0x20-0x22, 3-7 the MCP4728s 0x60-0x64). Any missing go up as an alert, once for each different answer. */
+static void chips_reported (uint8_t bucket, uint32_t chips)
+{
+    link_t *l = &s_link[bucket];
+    if (chips == l->chips_alerted) return;
+    l->chips_alerted = chips;
+    if (chips == 0xFFFFFFFFUL) return;
+
+    static char list[ALERT_TEXT_MAX + 1];
+    size_t n = 0;
+    unsigned missing = 0, listed = 0;
+    list[0] = '\0';
+    for (uint8_t bit = 0; bit < 32U; bit++)
+    {
+        if ((chips >> bit) & 1UL) continue;
+        missing++;
+        if (n > 110U) continue; // the rest are only counted
+        const unsigned bus = bit / 8U + 1U, k = bit % 8U;
+        const int w = snprintf(list + n, sizeof(list) - n, "%sI2C%u %s 0x%02X", listed ? ", " : "", bus,
+                               k < 3U ? "expander" : "DAC", k < 3U ? 0x20U + k : 0x60U + k - 3U);
+        if (w > 0) n += (size_t)w;
+        listed++;
+    }
+    if (listed < missing) snprintf(list + n, sizeof(list) - n, " and %u more", missing - listed);
+    const unsigned first = bucket * CHANNELS_PER_BUCKET + 1U;
+    alert_post("Bucket %u (channels %02u-%02u): %u I2C chip%s not answering: %s", (unsigned)(bucket + 1U), first,
+               first + CHANNELS_PER_BUCKET - 1U, missing, missing == 1U ? "" : "s", list);
+}
+
 static bool take_packet (uint8_t bucket, const uint8_t *rx, uint16_t len, TickType_t now)
 {
     link_t *l = &s_link[bucket];
@@ -155,13 +210,27 @@ static bool take_packet (uint8_t bucket, const uint8_t *rx, uint16_t len, TickTy
     l->stats.packets++;
     if (seq == 0U)
     {
-        if (hash - body == 2 && strncmp(body, "hi", 2) == 0) // hello: on, but doesn't know its channels
+        if (hash - body >= 2 && strncmp(body, "hi", 2) == 0) // hello: on, but doesn't know its channels
         {
             l->stats.hellos++;
             l->want_base = true;
+            l->want_sel = true;                                    // and the selection
             l->names = (uint8_t)((1U << CHANNELS_PER_BUCKET) - 1U); // and its channels' names
             l->last_seq = 0;                                       // it has started counting again
             l->status = BUCKET_CONNECTING;
+            // "hi XXXXXXXX": which of its 32 I2C chips answered at its start-up (older buckets send just "hi")
+            if (hash - body == 11 && body[2] == ' ')
+            {
+                uint32_t chips = 0;
+                bool ok = true;
+                for (uint8_t i = 3; i < 11 && ok; i++)
+                {
+                    const int d = hex_digit(body[i]);
+                    ok = d >= 0;
+                    chips = (chips << 4) | (uint32_t)(d < 0 ? 0 : d);
+                }
+                if (ok) chips_reported(bucket, chips);
+            }
         }
         else
         {
@@ -209,12 +278,22 @@ static void build_window (uint8_t bucket, uint8_t *tx)
     // acknowledgement first: the last report packet taken from this bucket
     put(tx, &n, cmd, (uint16_t)snprintf(cmd, sizeof(cmd), "%%ack %u%%", (unsigned)l->last_seq));
 
+    // the flags, every window (they lapse on the bucket without them): bit 0 CTRL held, bit 1 a channel on
+    // another bucket is soloed
+    const unsigned flags = (control_ctrl_held() ? 1U : 0U) | (console_sel_remote_solo(bucket) ? 2U : 0U);
+    put(tx, &n, cmd, (uint16_t)snprintf(cmd, sizeof(cmd), "%%st %u%%", flags));
+
     if (l->want_base) // it said hello: which channels it holds
     {
         if (put(tx, &n, cmd, (uint16_t)snprintf(cmd, sizeof(cmd), "%%base %u%%", (unsigned)(bucket * CHANNELS_PER_BUCKET + 1U))))
         {
             l->want_base = false;
         }
+    }
+    if (l->want_sel && !l->want_base) // and its part of the selection
+    {
+        const int len = console_sel_frame(bucket, cmd, sizeof(cmd));
+        if (len > 0 && put(tx, &n, cmd, (uint16_t)len)) l->want_sel = false;
     }
     for (uint8_t local = 0; local < CHANNELS_PER_BUCKET; local++) // names, while they fit
     {
@@ -289,6 +368,53 @@ static void link_round (void)
     }
 }
 
+/**
+ * Every bucket that has answered since start-up is checked every BUCKET_PING_MS (it gets a window every few ms
+ * anyway; this decides when to tell the user). Not answering at a check: checked again BUCKET_PING_RETRY_MS
+ * later, and if it still isn't, an alert waits on the screen. The link keeps trying to reach it all along.
+ */
+static void check_answering (uint8_t bucket, TickType_t now)
+{
+    link_t *l = &s_link[bucket];
+    const bool answering = l->status == BUCKET_PRESENT || l->status == BUCKET_CONNECTING;
+    if (answering)
+    {
+        if (!l->connected_once)
+        {
+            l->connected_once = true;
+            l->ping_at = now + pdMS_TO_TICKS(BUCKET_PING_MS);
+        }
+        if (l->lost_alerted)
+        {
+            l->lost_alerted = false;
+            printf("\r\nBucket %u (CS_Bucket%u): answering again\n", (unsigned)(bucket + 1U), (unsigned)bucket);
+        }
+    }
+    if (!l->connected_once || l->lost_alerted || (int32_t)(now - l->ping_at) < 0) return;
+
+    if (answering)
+    {
+        l->ping_retry = false;
+        l->ping_at = now + pdMS_TO_TICKS(BUCKET_PING_MS);
+    }
+    else if (!l->ping_retry)
+    {
+        l->ping_retry = true;
+        l->ping_at = now + pdMS_TO_TICKS(BUCKET_PING_RETRY_MS);
+        printf("\r\nBucket %u (CS_Bucket%u): not answering at its check, checking again in %u s\n", (unsigned)(bucket + 1U),
+               (unsigned)bucket, (unsigned)(BUCKET_PING_RETRY_MS / 1000U));
+    }
+    else
+    {
+        l->ping_retry = false;
+        l->lost_alerted = true;
+        l->ping_at = now + pdMS_TO_TICKS(BUCKET_PING_MS);
+        const unsigned first = bucket * CHANNELS_PER_BUCKET + 1U;
+        alert_post("Bucket %u (channels %02u-%02u) stopped answering. Check its cable and power; the master keeps trying to reconnect.",
+                   (unsigned)(bucket + 1U), first, first + CHANNELS_PER_BUCKET - 1U);
+    }
+}
+
 static void link_task (void *argument)
 {
     (void)argument;
@@ -298,6 +424,8 @@ static void link_task (void *argument)
     {
         automation_tick(); // AUTO REC passes, and moves played to the buckets for where the playhead is
         link_round();
+        const TickType_t now = xTaskGetTickCount();
+        for (uint8_t b = 0; b < BUCKET_COUNT; b++) check_answering(b, now);
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(BUCKET_POLL_MS));
     }
 }
@@ -310,7 +438,7 @@ void bucket_link_start (void)
     s_send_lock = xSemaphoreCreateMutexStatic(&s_send_lock_mem);
     for (uint8_t b = 0; b < BUCKET_COUNT; b++)
     {
-        s_link[b] = (link_t){.status = BUCKET_ASKING};
+        s_link[b] = (link_t){.status = BUCKET_ASKING, .chips_alerted = 0xFFFFFFFFUL};
         s_queue[b] = xMessageBufferCreateStatic(QUEUE_BYTES, s_queue_mem[b], &s_queue_cb[b]);
     }
     static const osThreadAttr_t attr = {

@@ -349,6 +349,36 @@ void i2c_probeall (void)
     }
 }
 
+_Static_assert(sizeof(MCP23017_ADDRS) == 3 && sizeof(MCP4728_ADDRS) == 5, "eight chips per bus: the handshake's mask has 8 bits per bus");
+
+static volatile uint32_t s_chip_mask = 0xFFFFFFFFUL; // all there until probed
+
+uint32_t i2c_probe_chips (void)
+{
+    uint32_t mask = 0;
+    for (uint8_t b = 0; b < CHANNELS; b++)
+    {
+        I2C_TypeDef *bus = i2c_channel_bus(b);
+        const uint8_t index = i2c_bus_index(bus);
+        if (index > 3U) continue;
+        for (uint8_t a = 0; a < sizeof(MCP23017_ADDRS); a++)
+        {
+            if (i2c_probe(bus, MCP23017_ADDRS[a])) mask |= 1UL << (index * 8U + a);
+        }
+        for (uint8_t a = 0; a < sizeof(MCP4728_ADDRS); a++)
+        {
+            if (i2c_probe(bus, MCP4728_ADDRS[a])) mask |= 1UL << (index * 8U + 3U + a);
+        }
+    }
+    s_chip_mask = mask;
+    return mask;
+}
+
+uint32_t i2c_chip_mask (void)
+{
+    return s_chip_mask;
+}
+
 
 void bb_claim (GPIO_TypeDef *scl_port, uint32_t scl_pin, GPIO_TypeDef *sda_port, uint32_t sda_pin)
 {

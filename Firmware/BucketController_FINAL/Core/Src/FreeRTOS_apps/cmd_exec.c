@@ -179,6 +179,13 @@ bool cmd_exec (const char *frame)
         ok = read_number(&q, 255U, &first) && console_state_set_base(first);
     }
     else if (is_verb(p, "sel")) ok = do_sel(p + 3);
+    else if (is_verb(p, "st")) // the master's flags, in every window: bit 0 CTRL held, bit 1 a solo on another bucket
+    {
+        uint32_t flags;
+        const char *q = p + 2;
+        ok = read_number(&q, 255U, &flags);
+        if (ok) console_state_set_link_flags((uint8_t)flags);
+    }
     else if (is_verb(p, "chnm")) ok = do_chnm(p + 4);
     else if (is_verb(p, "dump"))
     {

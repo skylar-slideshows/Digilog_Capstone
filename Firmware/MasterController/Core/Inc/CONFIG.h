@@ -56,6 +56,9 @@ static const uint32_t BUCKET_CS_GAP_US      = 10; // chip select high -> next tr
 #define BUCKET_LOST_MS      100  // no valid packet for this long: "something's wrong" (yellow on the screen)
 #define BUCKET_GIVE_UP_MS   2000 // ...for this long (or never, this long after start-up): taken as unplugged (red)
 #define BUCKET_RETRY_MS     100  // an unplugged one still gets a window this often, so it's found when it starts
+#define BUCKET_PING_MS      10000 // every bucket that has answered is checked this often (it gets a window every
+                                  // few ms either way); one not answering is checked again after...
+#define BUCKET_PING_RETRY_MS 3000 // ...this long, and if it still isn't, an alert waits on the screen
 #define CHANNEL_NAME_MAX    20   // longest channel name sent to the buckets (what their title strips take)
 
 /*------------------------------ LOG UART ------------------------------*/
@@ -85,6 +88,8 @@ static const uint32_t BUCKET_CS_GAP_US      = 10; // chip select high -> next tr
 #define AUTOMATION_REPORT_LATENCY_MS 7
 /** Which of B4-B6 is AUTO REC (0 = B4, 1 = B5, 2 = B6) */
 #define AUTO_REC_BUTTON             2
+#define SHIFT_BUTTON                0 // B4 (SW12, "SHIFT"): held, not a toggle - SEL presses select a range
+#define CTRL_BUTTON                 1 // B5 (SW13, "CTRL"): held - SEL presses add or remove channels, knobs turn very finely
 static const uint32_t LOG_UART_TIMEOUT_MS = 10;
 
 

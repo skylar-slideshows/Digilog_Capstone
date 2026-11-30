@@ -10,6 +10,7 @@
 #include "portmacro.h"
 #include "console_state_bucket.h"
 #include "FreeRTOS_apps/channel_display.h"
+#include "control_report.h"
 
 static void update_toggle_button_val_from_info (
     SemaphoreHandle_t *out_mutex,
@@ -222,8 +223,11 @@ static void update_radio_buttons (SemaphoreHandle_t *vals_mutex, channel_control
 }
 
 /*
- * The SEL buttons are one set of radio buttons across the bucket's channels: pressing one selects that
- * channel and deselects the others. Pressing the selected channel's button again keeps it selected.
+ * SEL. With the master, the selection is one set across the whole console and the master keeps it: a press
+ * is sent to the master ("selp"), which works out the selection (radio, or with CTRL / SHIFT held on the
+ * master, several channels or a range) and sends each bucket its part with %sel%. Without a master (solo
+ * mode) the bucket's SEL buttons are radio buttons: pressing one selects that channel only, and pressing
+ * the only selected channel deselects it.
  * s_select_lock makes each change happen in one go, even if two buttons are pressed at the same moment.
  */
 static StaticSemaphore_t s_select_lock_buffer;
@@ -235,15 +239,56 @@ static void update_select_button (const channel_controls *vals, channel_control_
     {
         return;
     }
+    const uint8_t pressed = channel_of(vals);
+    if (pressed >= CHANNELS) return;
+
+    if (console_state_from_master())
+    {
+        report_event_select_press(pressed); // the master decides, across the console
+        return;
+    }
 
     xSemaphoreTake(s_select_lock, portMAX_DELAY);
+    bool only_this = true; // this channel is the only one selected
+    for (uint8_t channel = 0; channel < CHANNELS; channel++)
+    {
+        const bool sel = ((volatile const channel_controls *)&channel_control_vals[channel])->sel;
+        if (sel != (channel == pressed)) only_this = false;
+    }
     for (uint8_t channel = 0; channel < CHANNELS; channel++)
     {
         xSemaphoreTake(channel_control_mutexes[channel], portMAX_DELAY);
-        channel_control_vals[channel].sel = (&channel_control_vals[channel] == vals);
+        channel_control_vals[channel].sel = !only_this && channel == pressed;
         xSemaphoreGive(channel_control_mutexes[channel]);
     }
     xSemaphoreGive(s_select_lock);
+}
+
+/*
+ * SOLO: a press toggles it. A double tap solos this channel alone: every other channel on this bucket comes
+ * off solo, and the master takes the solo off every other channel on the console ("xsolo").
+ */
+static void update_solo_button (SemaphoreHandle_t *vals_mutex, channel_controls *vals, channel_control_io_t *io)
+{
+    const button_event_t event = update_button(&(io->solo_button.button));
+    if (event == BUTTON_NO_EVENT) return;
+    if (event == BUTTON_PRESSED)
+    {
+        xSemaphoreTake(*vals_mutex, portMAX_DELAY);
+        vals->solo = !vals->solo;
+        xSemaphoreGive(*vals_mutex);
+        return;
+    }
+
+    const uint8_t pressed = channel_of(vals);
+    if (pressed >= CHANNELS) return;
+    for (uint8_t channel = 0; channel < CHANNELS; channel++)
+    {
+        xSemaphoreTake(channel_control_mutexes[channel], portMAX_DELAY);
+        channel_control_vals[channel].solo = (channel == pressed);
+        xSemaphoreGive(channel_control_mutexes[channel]);
+    }
+    if (console_state_from_master()) report_event_exclusive_solo(pressed);
 }
 
 static void update_input_select_button (SemaphoreHandle_t *vals_mutex, channel_controls *vals, channel_control_io_t *io)
@@ -424,7 +469,7 @@ void update_channel_button_values (SemaphoreHandle_t *vals_mutex, channel_contro
     update_toggle_button_val_from_info(vals_mutex, &(io->phase_flip_button.button), &(vals->phase_flip));
     update_phantom_button(vals_mutex, vals, io); // hold 2 s to turn on (mic only); the routing board follows only if CV_ENABLE_PHANTOM
     update_toggle_button_val_from_info(vals_mutex, &(io->high_pass_filter_button.button), &(vals->high_pass_filter));
-    update_toggle_button_val_from_info(vals_mutex, &(io->solo_button.button), &(vals->solo));
+    update_solo_button(vals_mutex, vals, io); // a press toggles; a double tap solos this channel alone
     update_toggle_button_val_from_info(vals_mutex, &(io->mute_button.button), &(vals->muted));
     update_select_button(vals, io); // radio buttons across all channels, not a toggle
     // For now the insert is out and its send taps after the EQ (not pre); see CV_ENABLE_INSERT in cv_mapping.c

@@ -1,3 +1,4 @@
+#include "console_state_bucket.h"
 #include "CONFIG.h"
 #include "control_integration/control_interface.h"
 #include "hardware_drivers/i2c_driver.h"
@@ -26,6 +27,9 @@ typedef struct
  * RESET_QUIET_MS after its button is let go, so the knob being nudged while it's pressed doesn't
  * move the value straight off its reset. Pressing it again during the quiet time restarts the wait.
  */
+/* CTRL held on the master: every knob moves CTRL_FINE_STEP per detent, half a step of the 12-bit DACs (65536 / 4096
+   = 16), so it takes two detents to move one DAC step and a full turn (24 detents) moves 12 */
+#define CTRL_FINE_STEP     8
 #define RESET_QUIET_MS     300U
 #define KNOBS_PER_CHANNEL  16U // room for every knob on a channel (there are 10)
 
@@ -128,6 +132,7 @@ static bool apply_u_input (
     {
         return false;
     }
+    if (console_state_ctrl_held()) sensitivity = CTRL_FINE_STEP; // CTRL held on the master: very fine steps
     sensitivity *= input->direction;
 
     xSemaphoreTake(*out_mutex, portMAX_DELAY);
@@ -164,6 +169,7 @@ static bool apply_s_input (
     {
         return false;
     }
+    if (console_state_ctrl_held()) sensitivity = CTRL_FINE_STEP; // CTRL held on the master: very fine steps
     sensitivity *= input->direction;
 
     xSemaphoreTake(*out_mutex, portMAX_DELAY);

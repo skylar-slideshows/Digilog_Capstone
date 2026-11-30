@@ -12,6 +12,7 @@
 #include "control_integration/control_interface.h"
 #include "control_report.h"
 #include "console_state_bucket.h"
+#include "hardware_drivers/i2c_driver.h"
 #include "CONFIG.h"
 #include "main.h"
 #include "FreeRTOS.h"
@@ -341,8 +342,9 @@ static void compose (uint8_t *packet, uint8_t seq, const char *reports, uint16_t
  * Every window carries a valid packet, so the master can always tell this bucket is there:
  *   - panel changes, seq 1-99, sent until the master acknowledges them (only once the master has
  *     given us our channels: they carry console channel numbers);
- *   - otherwise a seq-0 packet the master needn't acknowledge: "$0:hi#xx^" (hello) until the master
- *     has given us our channels, "$0:#xx^" (keep-alive) after.
+ *   - otherwise a seq-0 packet the master needn't acknowledge: "$0:hi <chips>#xx^" (hello, with which
+ *     of the 32 I2C chips answered at start-up as 8 hex digits, i2c_chip_mask) until the master has
+ *     given us our channels, "$0:#xx^" (keep-alive) after.
  */
 static void send_next (void)
 {
@@ -367,7 +369,9 @@ static void send_next (void)
     const int8_t idle = console_state_from_master() ? 0 : 1;
     if (s_live_idle != idle)
     {
-        compose(s_tx[spare], 0, idle ? "hi" : "", idle ? 2U : 0U);
+        char hello[16];
+        const int n = idle ? snprintf(hello, sizeof(hello), "hi %08lX", (unsigned long)i2c_chip_mask()) : 0;
+        compose(s_tx[spare], 0, hello, (uint16_t)(n > 0 ? n : 0));
         s_live_idle = idle;
         publish(spare);
     }
@@ -380,11 +384,36 @@ static void link_task (void *argument)
     (void)argument;
     if (!s_stopped) cs_listen(); // only now, with everything else started
     TickType_t last_scan = xTaskGetTickCount();
+    uint32_t frames_seen = 0;
+    TickType_t heard_at = 0;
+    bool heard = false, quiet = false;
     for (;;)
     {
         if (s_stopped) osThreadExit(); // solo mode: nothing more to do here
         cs_watch();
         drain_rx(); // commands from the master: values, our channel numbers, acknowledgements
+
+        // the log says when the master is first heard, when it goes quiet, and when it's back
+        const TickType_t now = xTaskGetTickCount();
+        if (s_frames != frames_seen)
+        {
+            frames_seen = s_frames;
+            heard_at = now;
+#if DEVELOPER_MODE
+            if (!heard) printf("\r\nMaster link: master heard, %lu ms after start-up (%lu windows)\n", (unsigned long)now, (unsigned long)s_windows);
+            else if (quiet) printf("\r\nMaster link: master back\n");
+#endif
+            heard = true;
+            quiet = false;
+        }
+        else if (heard && !quiet && (TickType_t)(now - heard_at) >= pdMS_TO_TICKS(2000U))
+        {
+            quiet = true;
+#if DEVELOPER_MODE
+            printf("\r\nMaster link: nothing from the master for 2 s (%lu windows, %lu chip-select storms)\n",
+                   (unsigned long)s_windows, (unsigned long)s_storms);
+#endif
+        }
         if ((TickType_t)(xTaskGetTickCount() - last_scan) >= pdMS_TO_TICKS(LINK_SCAN_MS))
         {
             last_scan = xTaskGetTickCount();

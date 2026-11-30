@@ -66,6 +66,13 @@ void report_mark_switch (uint8_t channel, uint8_t id);
 /** The master's "%dump%": every control on every channel, and the selection, reported again */
 void report_dump (void);
 
+/** Panel events for the master, sent once each (any task):
+ *  "selp <ch>"  SEL was pressed on a channel - the master decides the selection across the console
+ *               (with its CTRL and SHIFT) and sends it back with %sel%
+ *  "xsolo <ch>" SOLO was double tapped - the master takes the solo off every other channel */
+void report_event_select_press (uint8_t channel);
+void report_event_exclusive_solo (uint8_t channel);
+
 /** True if anything is waiting to be reported */
 bool report_pending (void);
 

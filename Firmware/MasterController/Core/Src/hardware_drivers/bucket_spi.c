@@ -16,6 +16,7 @@
 #include "CONFIG.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
+#include <stdio.h>
 
 extern SPI_HandleTypeDef BUCKET_SPI_HANDLE;
 
@@ -116,6 +117,19 @@ uint8_t bucket_spi_exchange (uint8_t bucket, const uint8_t *tx, uint8_t *rx, uin
 
     const HAL_StatusTypeDef status =
         HAL_SPI_TransmitReceive(&BUCKET_SPI_HANDLE, (uint8_t *)tx, rx, len, BUCKET_SPI_TIMEOUT_MS);
+    if (status != HAL_OK)
+    {
+        // A transfer cut short (a timeout) can leave bytes in the SPI's FIFOs, and every later exchange would then
+        // come back shifted by them, so no packet would ever check out again. Stop it and empty the FIFOs: the
+        // next window starts clean.
+        (void)HAL_SPI_Abort(&BUCKET_SPI_HANDLE);
+        while (__HAL_SPI_GET_FLAG(&BUCKET_SPI_HANDLE, SPI_FLAG_RXNE))
+        {
+            (void)*(volatile uint8_t *)&BUCKET_SPI_HANDLE.Instance->DR;
+        }
+        static uint32_t errors;
+        if ((errors++ & 63U) == 0U) printf("\r\nBucket SPI: exchange failed (%d), SPI reset (%lu so far)\n", (int)status, (unsigned long)errors);
+    }
 
     HAL_GPIO_WritePin(BUCKET_CS[bucket].port, BUCKET_CS[bucket].pin, GPIO_PIN_SET);
     delay_us(BUCKET_CS_GAP_US); // the bucket loads its next packet

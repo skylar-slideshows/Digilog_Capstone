@@ -8,6 +8,8 @@
 */
 
 #include "control_report.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -119,6 +121,8 @@ static bool s_select_waiting;
 static bool s_seen[CHANNELS];                        // the first look at a channel reports everything
 static bool s_select_seen;
 static uint16_t s_next;                              // the item the next report_build starts from
+static volatile uint8_t s_sel_presses;               // events, bit per channel: SEL pressed
+static volatile uint8_t s_exclusive_solos;           // SOLO double tapped
 
 void report_scan (uint8_t channel, const channel_controls *now)
 {
@@ -192,9 +196,25 @@ void report_dump (void)
     s_select_waiting = true;
 }
 
+void report_event_select_press (uint8_t channel)
+{
+    if (channel >= CHANNELS) return;
+    taskENTER_CRITICAL();
+    s_sel_presses |= (uint8_t)(1U << channel);
+    taskEXIT_CRITICAL();
+}
+
+void report_event_exclusive_solo (uint8_t channel)
+{
+    if (channel >= CHANNELS) return;
+    taskENTER_CRITICAL();
+    s_exclusive_solos |= (uint8_t)(1U << channel);
+    taskEXIT_CRITICAL();
+}
+
 bool report_pending (void)
 {
-    if (s_select_waiting) return true;
+    if (s_select_waiting || s_sel_presses != 0U || s_exclusive_solos != 0U) return true;
     for (uint8_t ch = 0; ch < CHANNELS; ch++)
     {
         if (s_waiting[ch] != 0U) return true;
@@ -244,6 +264,29 @@ uint16_t report_build (char *out, uint16_t room, int16_t first_index)
     if (first_index < 0) return 0; // console channels not known yet: keep everything waiting
 
     uint16_t len = 0;
+
+    // events first, each once: "selp 5", "xsolo 5"
+    for (uint8_t kind = 0; kind < 2U; kind++)
+    {
+        for (uint8_t ch = 0; ch < CHANNELS; ch++)
+        {
+            volatile uint8_t *bits = kind == 0U ? &s_sel_presses : &s_exclusive_solos;
+            if (((*bits >> ch) & 1U) == 0U) continue;
+            char text[16];
+            const int t = snprintf(text, sizeof(text), kind == 0U ? "selp %d" : "xsolo %d", (int)(first_index + ch));
+            if (t <= 0 || t >= (int)sizeof(text)) continue;
+            const uint16_t need = (uint16_t)(t + (len ? 1 : 0));
+            if (len + need + 1U > room) return len; // the rest next packet
+            if (len) out[len++] = ';';
+            memcpy(&out[len], text, (size_t)t);
+            len = (uint16_t)(len + t);
+            out[len] = '\0';
+            taskENTER_CRITICAL();
+            *bits &= (uint8_t)~(1U << ch);
+            taskEXIT_CRITICAL();
+        }
+    }
+
     uint16_t item = s_next % ITEM_COUNT;
     for (uint16_t n = 0; n < ITEM_COUNT; n++, item = (uint16_t)((item + 1U) % ITEM_COUNT))
     {

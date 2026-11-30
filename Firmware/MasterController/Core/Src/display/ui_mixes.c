@@ -14,6 +14,7 @@
 #include "FreeRTOS_apps/daw_control.h"
 #include "mix/automation.h"
 #include "control_integration/control_interface.h"
+#include "FreeRTOS_apps/alerts.h"
 #include "CONFIG.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -77,6 +78,12 @@ static struct
     int8_t rec_shown;       // AUTO REC as last drawn (and its flash)
     lv_obj_t *key[SCREEN_BUTTONS];
     lv_obj_t *box[BUCKET_COUNT];
+
+    // an alert (alerts.c) over everything until a button under the screen is pressed
+    lv_obj_t *alert_box, *alert_text, *alert_hint;
+    bool alert_shown;
+    char alert_shown_text[ALERT_TEXT_MAX + 1];
+    uint8_t alert_waiting_shown;
 } s;
 
 
@@ -158,6 +165,7 @@ static void message (const char *t)
 {
     lv_label_set_text(s.msg, t);
     s.msg_until = xTaskGetTickCount() + pdMS_TO_TICKS(MSG_MS);
+    if (t[0] != '\0') printf("\r\nScreen message: %s\r\n", t);
 }
 
 static lv_color_t status_colour (bucket_status_t st)
@@ -202,11 +210,11 @@ static void draw_list (void)
     lv_obj_set_hidden(s.empty, s.count != 0U);
 }
 
-/** The soft keys and their buttons' lights for the mode */
-static void draw_keys (void)
+/** What each soft key is in the current mode ("" for none), and which buttons are lit or flash */
+static void keys_for_mode (const char *label[SCREEN_BUTTONS], uint8_t *on_mask, uint8_t *flash_mask)
 {
-    const char *label[SCREEN_BUTTONS] = {"", "", "", ""};
     uint8_t on = 0, flash = 0;
+    for (uint8_t k = 0; k < SCREEN_BUTTONS; k++) label[k] = "";
     switch (s.mode)
     {
         case MODE_BROWSE:
@@ -226,6 +234,16 @@ static void draw_keys (void)
             flash = 0x8; on = 0x1;
             break;
     }
+    *on_mask = on;
+    *flash_mask = flash;
+}
+
+/** The soft keys and their buttons' lights for the mode */
+static void draw_keys (void)
+{
+    const char *label[SCREEN_BUTTONS];
+    uint8_t on, flash;
+    keys_for_mode(label, &on, &flash);
     for (uint8_t k = 0; k < SCREEN_BUTTONS; k++)
     {
         lv_label_set_text(s.key[k], label[k]);
@@ -260,11 +278,76 @@ static void draw_card_line (void)
     s.wait_shown = (int8_t)automation_waiting();
 }
 
+/**
+ * The screen as text on the log UART (USART2), so the mixes can be used without the screen: every mix on
+ * its own line, the one the knob is on in [ ], and what the four buttons under the screen do right now
+ * (1 is the leftmost). Printed whenever any of that changes.
+ */
+static void print_screen (void)
+{
+    static const struct { const char *key, *says; } SAYS[] = {
+        {"SAVE NEW", "Save new mix"}, {"LOAD", "Load mix"}, {"DELETE", "Delete"}, {"CANCEL", "Cancel"}, {"FORMAT", "Format SD card"},
+    };
+    printf("\r\n==== MIXES ====\r\n");
+    if (s.card != MIX_OK) printf("  %s\r\n", mix_file_result_text(s.card));
+    else if (s.count == 0U) printf("  (no mixes on the card yet)\r\n");
+    for (uint16_t i = 0; i < s.count; i++)
+    {
+        char name[MIX_NAME_MAX + 1];
+        display_name(s.names[i], name, sizeof(name));
+        if (i != s.cursor) printf("  %s\r\n", name);
+        else printf("[ %s ]%s\r\n", name, (s.mode == MODE_CHOSEN || s.mode == MODE_CONFIRM_DELETE) ? "   <- chosen" : "");
+    }
+    if (s.alert_shown)
+    {
+        printf("ALERT: %s\r\n", s.alert_shown_text);
+        printf("Buttons: any of 1-4 to acknowledge%s\r\n", s.alert_waiting_shown > 1U ? " (more alerts waiting)" : "");
+        return;
+    }
+    const char *label[SCREEN_BUTTONS];
+    uint8_t on, flash;
+    keys_for_mode(label, &on, &flash);
+    printf("Buttons:");
+    for (uint8_t k = 0; k < SCREEN_BUTTONS; k++)
+    {
+        const char *says = "-";
+        for (uint8_t i = 0; i < sizeof(SAYS) / sizeof(SAYS[0]); i++) if (strcmp(label[k], SAYS[i].key) == 0) says = SAYS[i].says;
+        printf("  %u. %s", (unsigned)(k + 1U), says);
+    }
+    printf("\r\n");
+    if (s.mode == MODE_BROWSE) printf("Knob: turn to move the [ ], press to choose that mix\r\n");
+    else if (s.mode == MODE_CONFIRM_DELETE) printf("Press 2 again to delete it; knob: back\r\n");
+    else if (s.mode == MODE_CONFIRM_FORMAT) printf("Press 4 again to format the card (everything on it is lost)\r\n");
+    else printf("Knob: turn or press to go back\r\n");
+}
+
 static void redraw (void)
 {
     draw_list();
     draw_keys();
     draw_card_line();
+    print_screen();
+}
+
+/** The alert overlay: shows the oldest alert waiting, or goes away when there's none */
+static void show_alert (const char *text, uint8_t waiting)
+{
+    if (text == NULL)
+    {
+        lv_obj_set_hidden(s.alert_box, true);
+        s.alert_shown = false;
+        return;
+    }
+    strncpy(s.alert_shown_text, text, sizeof(s.alert_shown_text) - 1U);
+    s.alert_shown_text[sizeof(s.alert_shown_text) - 1U] = '\0';
+    s.alert_waiting_shown = waiting;
+    s.alert_shown = true;
+    lv_label_set_text(s.alert_text, s.alert_shown_text);
+    if (waiting > 1U) lv_label_set_text_fmt(s.alert_hint, "Press any button under the screen to continue  (%u more waiting)", (unsigned)(waiting - 1U));
+    else lv_label_set_text(s.alert_hint, "Press any button under the screen to continue");
+    lv_obj_set_hidden(s.alert_box, false);
+    control_set_screen_leds(0, 0x0F); // all four flash: any of them
+    print_screen();
 }
 
 
@@ -459,6 +542,26 @@ void ui_mixes_create (void)
         s.key[k] = label_at(scr, &st_key, KEY_CX[k] - KEY_W / 2, KEY_Y, KEY_W, KEY_H);
     }
 
+    // the alert overlay: on top of everything, hidden until there's an alert
+    s.alert_box = lv_obj_create(scr);
+    lv_obj_add_style(s.alert_box, &st_plain, 0);
+    lv_obj_set_style_bg_color(s.alert_box, lv_color_hex(0x3A1414), 0);
+    lv_obj_set_style_border_width(s.alert_box, 3, 0);
+    lv_obj_set_style_border_color(s.alert_box, lv_color_hex(C_MSG), 0);
+    lv_obj_set_style_radius(s.alert_box, 8, 0);
+    lv_obj_set_pos(s.alert_box, 112, 150);
+    lv_obj_set_size(s.alert_box, SCREEN_W - 224, 280);
+    lv_obj_set_scrollable(s.alert_box, false);
+    s.alert_text = lv_label_create(s.alert_box);
+    lv_obj_add_style(s.alert_text, &st_big, 0);
+    lv_label_set_long_mode(s.alert_text, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_pos(s.alert_text, 24, 20);
+    lv_obj_set_size(s.alert_text, SCREEN_W - 224 - 48, 190);
+    lv_label_set_text(s.alert_text, "");
+    s.alert_hint = label_at(s.alert_box, &st_small, 24, 280 - 40, 0, 0);
+    lv_obj_set_style_text_color(s.alert_hint, lv_color_hex(C_MSG), 0);
+    lv_obj_set_hidden(s.alert_box, true);
+
     try_mount();
     redraw();
 }
@@ -478,6 +581,33 @@ void ui_mixes_update (void)
     // the knob and the buttons
     screen_input_t in;
     control_take_screen_input(&in);
+
+    // an alert waits over everything until a button under the screen is pressed; the knob does nothing meanwhile
+    {
+        char alert[ALERT_TEXT_MAX + 1];
+        uint8_t waiting = 0;
+        if (alert_peek(alert, sizeof(alert), &waiting))
+        {
+            uint16_t presses = 0;
+            for (uint8_t k = 0; k < SCREEN_BUTTONS; k++) presses = (uint16_t)(presses + in.button_presses[k]);
+            if (s.alert_shown && presses > 0U)
+            {
+                alert_ack(); // acknowledged: the next one (if any) next time round
+                printf("\r\nAlert acknowledged\r\n");
+            }
+            else if (!s.alert_shown || waiting != s.alert_waiting_shown || strcmp(alert, s.alert_shown_text) != 0)
+            {
+                show_alert(alert, waiting);
+            }
+            memset(&in, 0, sizeof(in)); // nothing else gets this input
+        }
+        else if (s.alert_shown)
+        {
+            show_alert(NULL, 0);
+            changed = true; // the list and the soft keys (and their lights) come back
+        }
+    }
+
     if (in.turns != 0)
     {
         if (s.count > 0U)

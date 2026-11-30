@@ -43,6 +43,8 @@ static volatile uint8_t s_first; // first console channel this bucket holds (1, 
 static volatile bool s_solo;        // no master: channels 01-04 on our own
 static volatile bool s_from_master; // the master has told us our channels
 static char s_names[CHANNELS][CHANNEL_NAME_MAX + 1];
+static volatile uint8_t s_link_flags;     // the master's %st% flags
+static volatile TickType_t s_link_flags_at; // when they last came
 
 bool console_state_set_base (uint32_t first)
 {
@@ -64,6 +66,30 @@ bool console_state_set_base (uint32_t first)
         s_first = (uint8_t)first;
     }
     return true;
+}
+
+void console_state_set_link_flags (uint8_t flags)
+{
+    s_link_flags_at = xTaskGetTickCount();
+    s_link_flags = flags;
+}
+
+/** The master's flags, or none once they've lapsed */
+static uint8_t link_flags (void)
+{
+    const uint8_t flags = s_link_flags;
+    if (flags == 0U || (TickType_t)(xTaskGetTickCount() - s_link_flags_at) > pdMS_TO_TICKS(LINK_FLAGS_MS)) return 0U;
+    return flags;
+}
+
+bool console_state_ctrl_held (void)
+{
+    return (link_flags() & 0x01U) != 0U;
+}
+
+bool console_state_remote_solo (void)
+{
+    return (link_flags() & 0x02U) != 0U;
 }
 
 bool console_state_known (void)

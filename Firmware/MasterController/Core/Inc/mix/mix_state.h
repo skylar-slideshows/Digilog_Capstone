@@ -43,6 +43,13 @@ void mix_state_set_switch (uint16_t channel, uint8_t id, uint8_t value);
 /** A bucket reported its selection: `selected` (console channel) or -1 for none of its channels */
 void mix_state_set_bucket_select (uint8_t bucket, int16_t selected);
 
+/** One channel selected or not (the console's selection is kept by mix/console_sel.c) */
+void mix_state_set_select (uint16_t channel, bool selected);
+
+/** One knob's / switch's value (0 for an out-of-range channel or id) */
+uint16_t mix_state_knob (uint16_t channel, uint8_t id);
+uint8_t mix_state_switch (uint16_t channel, uint8_t id);
+
 /** A copy of one channel's values */
 void mix_state_get (uint16_t channel, mix_channel_t *out);
 

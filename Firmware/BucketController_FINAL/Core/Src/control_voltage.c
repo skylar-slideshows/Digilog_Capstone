@@ -38,6 +38,7 @@
 #include "hardware_drivers/mcp4728_cache.h"
 #include "hardware_drivers/routing_switches.h"
 #include "FreeRTOS_apps/compressor.h"
+#include "console_state_bucket.h"
 #include "CONFIG.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -78,15 +79,16 @@ void control_voltage_init (void)
     compressor_init(); // its DAC outputs up at 0 dB straight away
 }
 
-/** Whether any channel other than this one is soloed. Read without the locks: each flag is one byte,
- *  and being a frame late doesn't matter. */
+/** Whether any channel other than this one is soloed: on this bucket, or (as the master says) on another
+ *  bucket, so a solo anywhere on the console leaves only the soloed channels in the mix. Read without the
+ *  locks: each flag is one byte, and being a frame late doesn't matter. */
 static bool other_channel_soloed (uint8_t channel)
 {
     for (uint8_t other = 0; other < CHANNELS; other++)
     {
         if (other != channel && ((volatile const channel_controls *)&channel_control_vals[other])->solo) return true;
     }
-    return false;
+    return console_state_remote_solo();
 }
 
 void control_voltage_update (uint8_t channel)

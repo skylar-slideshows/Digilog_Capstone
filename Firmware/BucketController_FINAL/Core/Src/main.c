@@ -217,6 +217,11 @@ int main(void)
 
   /*=============================== STARTUP HARDWARE INITIALIZATION ================================*/
 
+  // SPI1 slave to the master (our channel numbers, remote commands in, panel changes out). First of all: CubeMX's
+  // SPI1 set-up leaves PB4 driving the MISO line the four buckets share, which would garble the master's windows
+  // with the other buckets until this lets go of it. Its task starts with the scheduler.
+  master_link_init();
+
   if(DEVELOPER_MODE)
   {
     setvbuf(stdout, NULL, _IONBF, 0); // make lines never disappear on the remote UART
@@ -233,9 +238,6 @@ int main(void)
     i2c_probeall();
   }
 
-  // SPI1 slave to the master (our channel numbers, remote commands in, panel changes out). Early, so PB4
-  // stops driving the MISO line the four buckets share; its task starts with the scheduler.
-  master_link_init();
 
   led_init(); // PLEASE keep led_init before init_control_interface. otherwise control hardware gets set to nullptrs and we have no LEDs
   shiftreg_init();
@@ -258,6 +260,16 @@ int main(void)
     }
   }
   init_control_interface();
+
+  // which of the 32 I2C chips answer (after the DACs' addresses are set): the master is told in the handshake
+  {
+    const uint32_t chips = i2c_probe_chips();
+    if (DEVELOPER_MODE)
+    {
+      if (chips == 0xFFFFFFFFUL) printf("\r\nI2C: all 32 chips answer\n");
+      else printf("\r\nI2C: chips answering 0x%08lX (bit bus*8+n: n 0-2 MCP23017 0x20-0x22, 3-7 MCP4728 0x60-0x64)\n", (unsigned long)chips);
+    }
+  }
 
   if(DEVELOPER_MODE)
   {

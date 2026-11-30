@@ -66,6 +66,16 @@ void console_state_set_solo (void);
 /** True in solo mode */
 bool console_state_solo (void);
 
+/** The master's flags, from "%st <n>%" in every window: bit 0 CTRL held on the master, bit 1 a channel on
+ *  another bucket is soloed. They lapse LINK_FLAGS_MS after the last one, so a lost link clears them. */
+void console_state_set_link_flags (uint8_t flags);
+
+/** CTRL is held on the master: knobs move in very fine steps */
+bool console_state_ctrl_held (void);
+
+/** A channel on another bucket is soloed: this bucket's channels that aren't soloed leave the mix */
+bool console_state_remote_solo (void);
+
 /** True once the master has told this bucket its channels (only then are panel changes reported) */
 bool console_state_from_master (void);
 

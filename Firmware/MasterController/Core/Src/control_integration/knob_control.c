@@ -42,6 +42,9 @@ typedef struct
  * RESET_QUIET_MS after its button is let go, so the knob being nudged while it's pressed doesn't
  * move the value straight off its reset. Pressing it again during the quiet time restarts the wait.
  */
+/* CTRL held: every knob moves CTRL_FINE_STEP per detent, half a step of a 12-bit DAC (65536 / 4096 = 16), so two
+   detents make one DAC step and a full turn (24 detents) 12 - the same as the buckets' knobs */
+#define CTRL_FINE_STEP 8
 #define RESET_QUIET_MS 300U
 #define KNOB_COUNT     8U // room for every knob on the master (there are 5)
 
@@ -139,6 +142,7 @@ static bool apply_u_input (
     {
         return false;
     }
+    if (input->direction != 0 && control_ctrl_held()) sensitivity = CTRL_FINE_STEP; // CTRL held: very fine steps
     sensitivity = (s_scalar_control_t)(sensitivity * input->direction);
 
     xSemaphoreTake(*out_mutex, portMAX_DELAY);

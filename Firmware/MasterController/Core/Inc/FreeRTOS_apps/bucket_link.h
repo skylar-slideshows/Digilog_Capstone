@@ -9,19 +9,29 @@
   *
   * Out on MOSI (master -> bucket), framed as %...%, 0xFF after the last one:
   *   %ack <seq>%            the last report packet taken from this bucket (0: none yet)
+  *   %st <flags>%           every window: bit 0 CTRL held on the master, bit 1 a channel on another
+  *                          bucket is soloed (the bucket lets them lapse without the link)
   *   %base <n>%             which console channels it holds: n = 1, 5, 9, 13 ... for CS_Bucket0, 1, 2, 3 ...
+  *   %sel <a:b|->%          its part of the console's selection (mix/console_sel.c)
   *   %chnm <ch> <name>%     channel names the app has set (local channel 0-3)
   *   %dump%                 report everything again (the app has just connected)
-  *   %ud ...% %sw ...%      the app's commands, renumbered to the bucket's local channel 0-3
+  *   %ud ...% %sw ...%      the app's commands (and linked moves, cleared solos), renumbered to the
+  *                          bucket's local channel 0-3
   *
   * Back on MISO (bucket -> master): $<seq>:<report>;<report>...#<xx>^ then zeros, xx the XOR of
   * the bytes between $ and #. Every window a bucket answers with one of:
-  *   $0:hi#xx^              hello: it's on but doesn't know its channels -> the master sends %base%
-  *                          (and the names) in its next window
+  *   $0:hi <chips>#xx^      hello: it's on but doesn't know its channels -> the master sends %base%
+  *                          (and the names, and the selection) in its next window. <chips>: 8 hex
+  *                          digits, which of its 32 I2C chips answered at start-up; any missing go
+  *                          up as an alert on the screen (alerts.c)
   *   $0:#xx^                keep-alive: nothing to report
   *   $<1-99>:<reports>#xx^  panel changes, CONSOLE channel numbers, sent again every
   *                          window until acknowledged; repeats are dropped by seq. Every
-  *                          report (ud, sw, sel) goes into the mix state (mix/mix_state.c)
+  *                          report (ud, sw, sel) goes into the mix state (mix/mix_state.c);
+  *                          "selp <ch>" (SEL pressed) and "xsolo <ch>" (SOLO double tapped) go
+  *                          to mix/console_sel.c
+  * A bucket that has answered is checked every BUCKET_PING_MS; not answering then, and again
+  * BUCKET_PING_RETRY_MS later, puts an alert on the screen.
   * So a bucket that starts late, or restarts, is found within one window of saying hello, and
   * an unplugged one is still asked every BUCKET_RETRY_MS.
   **********************************************************************************

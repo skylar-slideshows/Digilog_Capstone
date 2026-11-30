@@ -149,10 +149,10 @@
 /** The I2C bus each channel's control-voltage DACs (its five MCP4728s) are on. A channel's MCP23017s are on
  *  the bus with its own number (I2C1 = channel 1 ...), but since the November 2026 remap the DACs aren't:
  *  I2C1 carries channel 4's CVs, I2C2 channel 1's, I2C3 channel 3's, I2C4 channel 2's. */
-#define CV_DAC_BUS_CH1    I2C2
-#define CV_DAC_BUS_CH2    I2C4
+#define CV_DAC_BUS_CH1    I2C1
+#define CV_DAC_BUS_CH2    I2C2
 #define CV_DAC_BUS_CH3    I2C3
-#define CV_DAC_BUS_CH4    I2C1
+#define CV_DAC_BUS_CH4    I2C4
 
 /*------------------------------ DEBUG UART (USART2, 921600) ------------------------------*/
 #define REMOTE_UART_HANDLE     huart2           // HAL handle: the debug log (printf). The remote app now
@@ -160,10 +160,13 @@
 
 /*------------------------------ START-UP SCREEN ------------------------------*/
 /** The DIGILOG picture on the screens (boot_screen.c), until the master gives this bucket its
- *  channels or BOOT_MASTER_TIMEOUT_MS passes (then solo mode: channels 01-04, nothing over SPI, and NO MASTER
- *  in red along the bottom of the channel screens). */
-#define BOOT_FADE_IN_MS         1000U
-#define BOOT_FADE_OUT_MS        300U
+ *  channels or BOOT_MASTER_TIMEOUT_MS passes (then solo mode: channels 01-04, and NO MASTER in red along
+ *  the bottom of the channel screens; the link keeps listening for a master that starts later). The
+ *  picture stays up at least BOOT_LOGO_MIN_MS, however quickly the master answers. */
+#define FIRMWARE_VERSION        "v1.06" // in small text in the bottom-right corner of the start-up picture
+#define BOOT_FADE_IN_MS         500U
+#define BOOT_FADE_OUT_MS        200U
+#define BOOT_LOGO_MIN_MS        2000U   // from when the picture starts fading in
 #define BOOT_MASTER_TIMEOUT_MS  5000U   // from start-up
 
 /*------------------------------ MASTER LINK ------------------------------*/
@@ -173,6 +176,8 @@
 #define LINK_XCHG_BYTES 64
 #define LINK_RX_RING    1024  // received bytes waiting for the link task (power of two)
 #define LINK_SCAN_MS    10    // how often the panel is checked for changes to report
+#define LINK_FLAGS_MS   100   // the master's %st% flags (CTRL held, a solo on another bucket) last this long
+                              // unless repeated: it sends them in every window, so they lapse with the link
 
 
 /*=============================== CLOCKS ================================*/

@@ -35,36 +35,36 @@
     \centering
     \vspace*{0cm}
     
-    {\huge \textbf{Design and Evaluation of a VCA-Based Mixing Console with Instant Recall} \\[1cm]
+    {\huge \textbf{Design and Evaluation of a VCA-Based Mixing Console with Instant Recall} \\[1cm]}
     
     \vspace{0.5cm}
     
     {\huge Capstone Project Report}
     
-    \vspace{4cm}
+    \vspace{5cm}
     
 
 
 
 
     
-    {\Large \textbf{Skylar Denno}}
+    {\Large \textbf{Skylar Denno}}\\ \vspace{0.5cm}
     
-    \\
     
-    {\Large \textbf{Darya Petrova}}
     
-    \\
+    {\Large \textbf{Darya Petrova}}\\ \vspace{0.5cm}
     
-    {\Large \textbf{Evan Forcucci}}
     
-\\
     
-    {\Large \textbf{Xinhao Chen}}
+    {\Large \textbf{Evan Forcucci}}\\ \vspace{0.5cm}
     
-\\
+
     
-    {\Large \textbf{Luke Garrity}}
+    {\Large \textbf{Xinhao Chen}}\\ \vspace{0.5cm}
+    
+
+    
+    {\Large \textbf{Luke Garrity}}\\ \vspace{0.5cm}
     
         \vspace{0.5cm}
     
@@ -91,6 +91,15 @@
 
 \justify
 
+\section*{Abstract}
+
+Many music mixing engineers still choose analog hardware for its sound and hands-on workflow, but analog gear has a costly weakness: recall. Traditional audio hardware stores settings in the physical positions of the knobs and potentiometers, so returning to a mix requires physically resetting hundreds of controls by hand from notes and photos. This project presents a new way of building a mixing console that keeps the audio path fully analog while placing every setting under digital control, so a complete mix can be saved and recalled instantly.
+
+In place of potentiometers, each gain is set by a voltage-controlled amplifier (VCA) such as the THAT 2180, whose gain in decibels is proportional to a DC control voltage. The audio itself never passes through a digital stage. In this way, we have broken the potentiometer’s two jobs of simultaneously saving a setting through a position and applying a resistance across two devices. A VCA replaces the resistor to provide current scaling, and a microcontroller reading rotary encoders saves and implements the user’s settings. From the settings, the microcontroller computes the necessary control and drives 12-bit DACs. VCAs in the signal path then scale the audio signal current based on these control voltages. Thermistors bonded to the VCA packages are used to scale the control voltages to cancel out temperature-based drift. Using this approach, we implemented fully recallable gain and pan, as well as state variable filter-based parametric equalizers and various audio routing options.
+
+Our testing showed that the temperature compensation reduced temperature-based gain error at a -20 dB setting from about 1.3 dB to about 0.1 dB as temperature changed from 25C to 40C. A similar sized improvement was seen for frequency-based parameters. Additionally, our key performance parameters (total harmonic distortion, frequency response, and noise) were shown to be comparable to existing high-end mixing consoles in the market, showing that our way of implementing digitally controlled analog recall does not sacrifice audio quality. Because VCAs cost much less than the multiplying DACs used in the few existing recallable consoles, the architecture aims to bring instant recall and compromise-free analog to the prosumer market while matching performance of high-end products.
+
+\newpage
 \tableofcontents
 \newpage
 
@@ -277,7 +286,7 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
     \label{eq:panlaw-db}
 \end{gather}
 
-\subsection{Control Voltage Buffering and Temperature Drift Compensation}
+\subsubsection{Control Voltage Buffering}
 \label{sec:cv-buffer}
 % ----------------------------------------------------------------------------
 % [PROSE] Opening -- sketch:
@@ -468,6 +477,8 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
     \label{eq:comp-numbers}
 \end{align}
 
+\subsubsection{Temperature Drift Compensation}
+
 \paragraph{Calibration.}
 % [PROSE] sketch:
 %   - Remaining static errors: resistor tolerances, DAC reference (+/-2 %), DAC
@@ -481,48 +492,144 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
     \label{eq:cal}
 \end{equation}
 
-\subsection{Channel Routing and Auxiliary Buses}
-\subsection{Voltage Controlled State Variable Filters and EQ Circuit}
+
 \subsection{Input Circuitry and Preamplifier}
-\subsection{Hybrid Digital/Analog Dynamic Range Compressor}
+
+\subsection{Channel Routing and Auxiliary Buses}
+
+\subsection{Voltage Controlled State Variable Filters and EQ Circuit}
+
 \subsection{Mix Bus and Master Section}
+
 \subsection{Channel Insert Routing Matrix}
+
 \subsection{PCB Design Notes}
 
 \newpage
 \section{Digital Systems}
 
 \subsection{Digital Systems Overview}
+
 \subsection{I2C Buses}
+\subsubsection{MCP23017 GPIO Expanders}
+\subsubsection{MCP4728 DACs}
 \subsubsection{I2C Communication Timings}
-\subsubsection{Frames}
-\subsubsection{Superframes}
+\subsubsection{Frames and Superframes}
+
 \subsection{Control Panel Integration and Control Feedback}
 \subsubsection{EC11 Rotary Encoders and Two-Bit Quadrature}
-\subsubsection{Push-buttons and Debounce}
-\subsubsection{MCP23017 GPIO Expanders}
-\subsubsection{Shift-Register Based LED Scheme}
-\subsection{LCD Displays}
+\subsubsection{Motorized Faders}
+\subsubsection{Shift Register-Based LED Scheme}
+\subsubsection{LCD Displays}
 
 
 \subsection{Saving of Console States}
-\subsection{Communication Between Buckets and the Master Controller}
-\subsection{USB Remote Control Computer Software}
+\subsubsection{Communication Between Buckets and the Master Controller}
+\subsubsection{USB DAW Control and Timecode}
+\subsubsection{Automation}
+\subsubsection{USB Remote Control Computer Software}
+
 \subsection{PCB Design Notes}
 
 \newpage
-\section{Testing and Results}
+\section{Results}
 \subsection{Analog Performance Metrics}
+
 \subsubsection{Linearity / Distortion}
+
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/thd1k/1_set0} 
+	\caption{TEST}
+	\end{figure}
+	
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/thd1k/2_m6db} 
+	\caption{TEST}
+	\end{figure}
+	
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/thd1k/3_m3db} 
+	\caption{TEST}
+	\end{figure}
+	
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/thd1k/4_0_clip} 
+	\caption{TEST}
+	\end{figure}
+	
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/thd1k/5_quick_trans_into_clip} 
+	\caption{TEST}
+	\end{figure}
+	
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/thd1k/6_max_ingain_THD} 
+	\caption{TEST}
+	\end{figure}
+	
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/thd1k/7_boost1k} 
+	\caption{TEST}
+	\end{figure}
+	
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/thd1k/8_cut1k} 
+	\caption{TEST}
+	\end{figure}
+	
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/thd1k/9_cancel} 
+	\caption{TEST}
+	\end{figure}
+	
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.6\textwidth]{images/thd1k/10_thd_EQ} 
+	\caption{TEST}
+	\end{figure}
+	
+\subsubsection{Frequency Response}
+
+	\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.5\textwidth]{images/cv_buffer_1_scaler} 
+	\caption{TEST}
+	\end{figure}
+	
 \subsubsection{Noise}
 \subsubsection{Temperature Drift Compensation}
-\subsection{Digital System Bug Testing}
+
+\subsection{Instant Recall, Automation, and Saving}
+
+\subsection{Issues Encountered}
+
 
 \newpage
-\section{Financials}
+
+\section{Financials and Conclusion}
+
 \subsection{This Project's Budget and Bill of Materials}
-\subsection{Exploration of Cost Reduction for Making a Commercial Product}
+\subsection{Cost Effectiveness}
+
+\subsection{Future Work}
+\subsubsection{Hybrid Digital / Analog Dynamic Range Compressor}
+\subsubsection{Routing Matrix}
+
+\subsubsection{Exploration of Cost Reduction for Making a Commercial Product}
+
+\subsection{Conclusion}
 
 
+
+\section{Appendix}
 
 \end{document}

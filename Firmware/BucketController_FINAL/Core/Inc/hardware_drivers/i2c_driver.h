@@ -199,6 +199,18 @@ void i2c_probeall (void);
 
 /**
  ----------------------------------------------------------------------------------
+  @brief i2c_probe_chips : probes the 32 chips (on each of the four buses: MCP23017 0x20-0x22, MCP4728
+  0x60-0x64) and keeps which answered. Bit (bus * 8 + n): bus 0-3 is I2C1-I2C4, n 0-2 the MCP23017s,
+  3-7 the MCP4728s; 1 = answered. Call once at start-up, after the DACs' addresses are programmed.
+ ----------------------------------------------------------------------------------
+*/
+uint32_t i2c_probe_chips (void);
+
+/** The last i2c_probe_chips() result (all ones until it has run), for the master's handshake */
+uint32_t i2c_chip_mask (void);
+
+/**
+ ----------------------------------------------------------------------------------
   @brief bb_claim : Reconfigure the given i2c bus pins for direct bit-banging to bypass the i2c driver
 
   @param scl_port GPIO port that the i2c clock pin is on

@@ -117,6 +117,24 @@ void mix_state_set_bucket_select (uint8_t bucket, int16_t selected)
     taskEXIT_CRITICAL();
 }
 
+void mix_state_set_select (uint16_t channel, bool selected)
+{
+    if (channel >= CONSOLE_CHANNELS) return;
+    s_mix[channel].sel = selected; // one byte: atomic
+}
+
+uint16_t mix_state_knob (uint16_t channel, uint8_t id)
+{
+    if (channel >= CONSOLE_CHANNELS || id >= MIX_KNOBS) return 0;
+    return s_mix[channel].knob[id];
+}
+
+uint8_t mix_state_switch (uint16_t channel, uint8_t id)
+{
+    if (channel >= CONSOLE_CHANNELS || id >= MIX_SWITCHES) return 0;
+    return s_mix[channel].sw[id];
+}
+
 void mix_state_get (uint16_t channel, mix_channel_t *out)
 {
     if (out == NULL) return;
