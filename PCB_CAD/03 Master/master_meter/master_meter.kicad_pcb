@@ -1504,7 +1504,7 @@
 			)
 		)
 		(property "Value" "+15 / GND / -15"
-			(at 0 2.6 90)
+			(at -2.68 2.81 180)
 			(layer "F.Fab")
 			(uuid "7f13838d-5ede-46c6-afa0-1126c61e1044")
 			(effects
@@ -2278,7 +2278,7 @@
 			)
 		)
 		(property "Value" "2k"
-			(at 0 2.6 0)
+			(at 2.23 0.38 0)
 			(layer "F.Fab")
 			(uuid "9b6612c4-f4a3-48e9-ba2b-9014e692fd48")
 			(effects
@@ -8373,6 +8373,7 @@
 		(property "Value" "MountingHole"
 			(at 0 2.6 0)
 			(layer "F.Fab")
+			(hide yes)
 			(uuid "20f47e95-63e8-4771-8132-8e7081614856")
 			(effects
 				(font
@@ -9247,7 +9248,7 @@
 			)
 		)
 		(property "Value" "2k"
-			(at 0 2.6 0)
+			(at 2.06 0.06 0)
 			(layer "F.Fab")
 			(uuid "5f1752ef-b948-4ed7-bd5f-4d47ed8b2294")
 			(effects
@@ -9910,7 +9911,7 @@
 			)
 		)
 		(property "Value" "AUDIO R / GND"
-			(at 0 2.6 90)
+			(at -2.68 1.45 180)
 			(layer "F.Fab")
 			(uuid "7ab006a9-d94e-4315-8704-a2e1f5b599f6")
 			(effects
@@ -10501,7 +10502,7 @@
 			)
 		)
 		(property "Value" "AUDIO L / GND"
-			(at 0 2.6 90)
+			(at 2.4 2.1 180)
 			(layer "F.Fab")
 			(uuid "14564a84-1591-430a-834f-6dba318bd353")
 			(effects
@@ -14136,6 +14137,7 @@
 		(property "Value" "10k"
 			(at 0 2.6 0)
 			(layer "F.Fab")
+			(hide yes)
 			(uuid "d78052ae-0059-43c0-a954-85ae3116fa97")
 			(effects
 				(font
@@ -15766,7 +15768,7 @@
 			)
 		)
 		(property "Value" "+5 / GND"
-			(at 0 2.6 90)
+			(at 2.17 1.49 180)
 			(layer "F.Fab")
 			(uuid "fd3b9e57-413b-4186-9de5-09a1f8c054c0")
 			(effects
@@ -22198,17 +22200,6 @@
 		(fill no)
 		(layer "Edge.Cuts")
 		(uuid "31fa1f78-5ac4-4eb4-bf5a-4179022d234d")
-	)
-	(gr_text "MASTER METER  L = x1xx  R = x2xx\nLEDs on the bottom side (panel side)"
-		(at 25 93 0)
-		(layer "F.Fab")
-		(uuid "d962d77b-226c-4b8e-84f1-8ae6879ddd5d")
-		(effects
-			(font
-				(size 0.8 0.8)
-				(thickness 0.12)
-			)
-		)
 	)
 	(segment
 		(start 18.1 56.2)
