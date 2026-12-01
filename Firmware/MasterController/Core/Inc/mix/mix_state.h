@@ -23,7 +23,7 @@
 #include "CONFIG.h"
 
 #define MIX_KNOBS    27 // ud ids 0-26 (26: fader)
-#define MIX_SWITCHES 8  // sw ids 0-7 (0: input type)
+#define MIX_SWITCHES 11 // sw ids 0-10 (0: input type; 8-10: EQ, compressor and sends bypassed)
 #define MIX_MASTER   (2 * AUX_RETURNS) // the master section: aux return levels 0-3, then each in the mix (0/1) 4-7
 
 typedef struct

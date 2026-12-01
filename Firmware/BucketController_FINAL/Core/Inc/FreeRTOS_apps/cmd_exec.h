@@ -11,6 +11,7 @@
   *   ud <ch> <id> <value>     a knob (ids in control_report.h), value 0-65535 (signed: centre 32768)
   *   sw <ch> <id> <value>     a switch: "0"/"1"; input type "00" line, "01" mic, "10" hi-z
   *   chnm <ch> <name>         the channel's name (blank clears it)
+  *   mf <P>                   the master fader, in every window (a channel fader's law: 0 dB at P 44380)
   *   sel <ch>:<ch>... / sel - these local channels are selected (the others not) / none here
   *   dump                     report every control again (the app has connected or asked to sync)
   *   ack <seq>                the master received this bucket's packet <seq>

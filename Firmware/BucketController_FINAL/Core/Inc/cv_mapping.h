@@ -94,6 +94,9 @@ typedef struct
     bool other_soloed;            //!< another channel in the bucket is soloed: off the mix bus unless soloed too
     bool eq_off;                  //!< EQ bypassed: every band's gain treated as 0 dB (flat); settings kept
     bool sends_off;               //!< all sends at their lowest gain (off); levels kept
+    uint16_t master_fader;        //!< the master fader (P, a channel fader's law: 0 dB at 44380). Its dB go on the main
+                                  //!< output VCAs only, as far as they reach (never to the compressor); 0 takes the mix off
+    bool input_gain_alt;          //!< console channel 02: the input gain also goes out on INPUT_GAIN_ALT_* (control_voltage.c)
 } cv_params_t;
 
 /** Remembered between updates */
@@ -110,7 +113,10 @@ typedef struct
     float input_total_db;    //!< T: total input gain, for display
     float comp_extra_db;     //!< E: the part of fader + pan + OUTPUT the main VCA CVs can't reach (above
                              //!< their +11.8 dB or below -40.2 dB), for the compressor CV to add
+    bool at_max;             //!< the output VCAs are at their most gain and fader, OUTPUT and master fader ask for more
 } cv_result_t;
+
+#define CV_FADER_0DB_P 44380U // fader (and master fader) position of 0 dB
 
 /** Works out every code and switch bit for one channel */
 void cv_compute (const cv_params_t *params, cv_state_t *state, cv_result_t *out);

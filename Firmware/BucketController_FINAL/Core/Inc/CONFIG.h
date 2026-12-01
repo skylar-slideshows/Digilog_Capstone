@@ -90,7 +90,8 @@
 /*------------------------------ COMPRESSOR ------------------------------*/
 /** 1 once CubeMX has TIM6 triggering ADC4 with DMA (steps at the top of compressor.c). At 0 the
  *  compressor DACs and op-amps still start, holding every channel at 0 dB (safe for comp cards), but
- *  nothing compresses. */
+ *  nothing compresses: no sampling, no interrupt, and (v1.07) no compressor updates from the CV code
+ *  either, so it costs no CPU time. Leave it at 0 while the comp cards aren't on the routing boards. */
 #define COMP_LOOP_ENABLED 0
 #define COMP_SAMPLE_HZ    32000     // nominal; the real rate is read from TIM6
 #define COMP_DAC_VREF     3.3f      // VREF+ of the STM32's ADCs and DACs, volts
@@ -154,6 +155,15 @@
 #define CV_DAC_BUS_CH3    I2C3
 #define CV_DAC_BUS_CH4    I2C4
 
+/** Console channel 02 only (bucket 1's second channel): its input gain CV also goes out on the MCP4728 output
+ *  the compressor's gain-reduction CV used before it moved to the on-chip DACs (0x63 A, free on every strip).
+ *  "Bucket 1" as the routing latch decides it: bucket 1 from the master, or solo mode (no master).
+ *  The usual output (0x60 C) keeps getting the same code, so nothing changes where 0x63 A isn't wired.
+ *  INPUT_GAIN_ALT_LOCAL 0 turns this off. */
+#define INPUT_GAIN_ALT_LOCAL   2    // the bucket's channel 1-4 (on bucket 1)
+#define INPUT_GAIN_ALT_ADDR    0x63 // MCP4728 address on that channel's CV DAC bus...
+#define INPUT_GAIN_ALT_OUTPUT  0    // ...and output (0 = A)
+
 /*------------------------------ DEBUG UART (USART2, 921600) ------------------------------*/
 #define REMOTE_UART_HANDLE     huart2           // HAL handle: the debug log (printf). The remote app now
                                                 // reaches the bucket through the master, over SPI1.
@@ -163,7 +173,7 @@
  *  channels or BOOT_MASTER_TIMEOUT_MS passes (then solo mode: channels 01-04, and NO MASTER in red along
  *  the bottom of the channel screens; the link keeps listening for a master that starts later). The
  *  picture stays up at least BOOT_LOGO_MIN_MS, however quickly the master answers. */
-#define FIRMWARE_VERSION        "v1.06" // in small text in the bottom-right corner of the start-up picture
+#define FIRMWARE_VERSION        "v1.07" // in small text in the bottom-right corner of the start-up picture
 #define BOOT_FADE_IN_MS         500U
 #define BOOT_FADE_OUT_MS        200U
 #define BOOT_LOGO_MIN_MS        2000U   // from when the picture starts fading in

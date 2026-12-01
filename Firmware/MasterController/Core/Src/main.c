@@ -174,7 +174,7 @@ int main(void)
   {
     setvbuf(stdout, NULL, _IONBF, 0); // printf goes straight out on the log UART
     printf("\r\n\n*******************************************************\r\n");
-    printf("Initializing Master Controller...\r\n    Build %s %s\r\n", __DATE__, __TIME__);
+    printf("Initializing Master Controller %s...\r\n    Build %s %s\r\n", FIRMWARE_VERSION, __DATE__, __TIME__);
   }
 
   i2c_init(); // I2C2 to 400 kHz, timeouts

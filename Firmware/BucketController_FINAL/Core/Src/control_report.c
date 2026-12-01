@@ -8,6 +8,7 @@
 */
 
 #include "control_report.h"
+#include "control_voltage.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include <stddef.h>
@@ -101,6 +102,9 @@ uint8_t report_switch_value (const channel_controls *v, uint8_t id)
         case 5: return v->muted ? 1U : 0U;
         case 6: return v->ins ? 1U : 0U;
         case 7: return v->pre_fader ? 1U : 0U;
+        case 8: return v->eq_off ? 1U : 0U;
+        case 9: return v->comp_off ? 1U : 0U;
+        case 10: return v->sends_off ? 1U : 0U;
         default: return 0U;
     }
 }
@@ -118,6 +122,7 @@ static uint8_t s_switch[CHANNELS][REPORT_SWITCHES];
 static int8_t s_selected = -1;
 static uint64_t s_waiting[CHANNELS];                 // bit per item: knobs 0-26, then switches
 static bool s_select_waiting;
+static uint8_t s_at_max_sent;   // the "mx" mask the master last got (0xFF: send it again)
 static bool s_seen[CHANNELS];                        // the first look at a channel reports everything
 static bool s_select_seen;
 static uint16_t s_next;                              // the item the next report_build starts from
@@ -194,6 +199,12 @@ void report_dump (void)
         s_waiting[ch] = ((uint64_t)1 << ITEMS_PER_CHANNEL) - 1U;
     }
     s_select_waiting = true;
+    s_at_max_sent = 0xFFU;
+}
+
+void report_resend_at_max (void)
+{
+    s_at_max_sent = 0xFFU;
 }
 
 void report_event_select_press (uint8_t channel)
@@ -215,6 +226,7 @@ void report_event_exclusive_solo (uint8_t channel)
 bool report_pending (void)
 {
     if (s_select_waiting || s_sel_presses != 0U || s_exclusive_solos != 0U) return true;
+    if (control_voltage_at_max() != s_at_max_sent) return true;
     for (uint8_t ch = 0; ch < CHANNELS; ch++)
     {
         if (s_waiting[ch] != 0U) return true;
@@ -264,6 +276,16 @@ uint16_t report_build (char *out, uint16_t room, int16_t first_index)
     if (first_index < 0) return 0; // console channels not known yet: keep everything waiting
 
     uint16_t len = 0;
+
+    // the channels at their output VCAs' most gain, when that changed: "mx 5" (bit per local channel)
+    const uint8_t at_max = control_voltage_at_max();
+    if (at_max != s_at_max_sent)
+    {
+        const int t = snprintf(out, room, "mx %u", (unsigned)at_max);
+        if (t <= 0 || t + 1 >= (int)room) return 0;
+        len = (uint16_t)t;
+        s_at_max_sent = at_max;
+    }
 
     // events first, each once: "selp 5", "xsolo 5"
     for (uint8_t kind = 0; kind < 2U; kind++)

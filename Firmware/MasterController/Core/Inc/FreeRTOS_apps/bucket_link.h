@@ -14,6 +14,7 @@
   *   %base <n>%             which console channels it holds: n = 1, 5, 9, 13 ... for CS_Bucket0, 1, 2, 3 ...
   *   %sel <a:b|->%          its part of the console's selection (mix/console_sel.c)
   *   %chnm <ch> <name>%     channel names the app has set (local channel 0-3)
+  *   %mf <P>%               the master fader: on change, after a hello, and every 250 ms
   *   %dump%                 report everything again (the app has just connected)
   *   %ud ...% %sw ...%      the app's commands (and linked moves, cleared solos), renumbered to the
   *                          bucket's local channel 0-3
@@ -77,6 +78,10 @@ void bucket_link_name (uint16_t channel, const char *name);
 
 /** A channel's name as last set ("" for none) (any task) */
 void bucket_link_name_get (uint16_t channel, char out[CHANNEL_NAME_MAX + 1]);
+
+/** Bit per console channel (0-based) whose bucket says it asks its output VCAs for more gain than they give:
+ *  fader, its compressor OUTPUT and the master fader together past the top (the master fader flashes red) */
+uint32_t bucket_link_at_max (void);
 
 /** Asks every bucket to report everything again (the app has connected) */
 void bucket_link_dump_all (void);

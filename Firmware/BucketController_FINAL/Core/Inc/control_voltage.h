@@ -57,4 +57,8 @@ void control_voltage_update (uint8_t channel);
  */
 float control_voltage_comp_extra_db (uint8_t channel);
 
+/** Bit per channel: it asks its output VCAs for more gain than they give (fader + OUTPUT + master fader), reported
+ *  to the master so its master fader flashes red */
+uint8_t control_voltage_at_max (void);
+
 #endif

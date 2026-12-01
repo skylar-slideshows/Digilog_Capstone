@@ -47,6 +47,7 @@ typedef struct
 {
     bool drawn;                   //!< false until the screen has been drawn once
     channel_screen_state_t state;
+    char name[CHANNEL_NAME_MAX + 1]; // the track's name last drawn on the title strip
     channel_eq_t eq;              //!< the settings the graph on screen was drawn from (if state.show_eq)
     int16_t fader;                //!< what the sends window was drawn from: master level...
     uint16_t send_level[4];       //!< ...the four sends...
@@ -57,6 +58,7 @@ typedef struct
     char popup[48];               //!< the pop-up text on screen (state.popup_text points here)
 } shown_t;
 
+_Static_assert(CHANNEL_NAME_MAX == CH_NAME_MAX, "the screen holds as long a name as the master sends");
 static shown_t s_shown[CHANNELS];
 
 #define NO_EQ_NOTICE_MS 1500U // how long "NO EQ / on this channel" stays up
@@ -315,8 +317,11 @@ static void update_display (uint8_t display, bool flash_on)
         }
     }
 
+    char name[CHANNEL_NAME_MAX + 1];
+    console_state_name(channel, name); // from the master (the app sets it); "" until then: "Track" is shown
     channel_screen_state_t now = {
         .number = console_channel_number(channel), // 01-16 across the console, once the master has said
+        .name = name,
         .no_master = console_state_solo(),         // no master answered at start-up: NO MASTER along the bottom
         .input = input_type(v.input_type_selection),
         .muted = v.muted,
@@ -391,17 +396,21 @@ static void update_display (uint8_t display, bool flash_on)
         if (!shown->drawn) printf("\r\nChannel display %u: first draw\n", (unsigned)display);
 #endif
         memcpy(shown->popup, popup, sizeof(popup));
+        memcpy(shown->name, name, sizeof(name));
         channel_screen_parts_t parts;
         channel_screen_full(&region, &parts, &now, views);
         displays_draw_region(display, &region);
         shown->drawn = true;
         *was = now;
+        was->name = shown->name; // not the local copy, which is gone after this call
         return;
     }
 
-    // title strip: channel number (from the master) or input type changed, or the selected channel's strip flashes
-    if (now.number != was->number || now.input != was->input || now.title_lit != was->title_lit)
+    // title strip: channel number or name (from the master) or input type changed, or the selected channel's strip flashes
+    if (now.number != was->number || now.input != was->input || now.title_lit != was->title_lit ||
+        strcmp(name, shown->name) != 0)
     {
+        memcpy(shown->name, name, sizeof(name));
         channel_header_parts_t parts;
         channel_screen_header(&region, &parts, &now);
         displays_draw_region(display, &region);

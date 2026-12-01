@@ -68,7 +68,7 @@
 
 #if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
 /** Size of the pool `lv_malloc()` allocates from. Needs to be at least 2kB (2048). */
-#define LV_MEM_SIZE (20 * 1024U)
+#define LV_MEM_SIZE (24 * 1024U) // 20 KB until v1.07 (the master fader column added a few objects)
 
 /** Place the pool at a fixed address instead of allocating it as a normal array.
  *  0: unused.

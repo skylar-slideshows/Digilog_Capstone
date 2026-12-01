@@ -49,6 +49,7 @@ static cv_state_t s_state[CHANNELS];          // mic pad hysteresis, per channel
 static cv_params_t s_last[CHANNELS];          // what the codes were last worked out from
 static bool s_have_last[CHANNELS];
 static volatile float s_comp_extra_db[CHANNELS];
+static volatile bool s_at_max[CHANNELS]; // the channel asks its output VCAs for more than they give
 
 static cv_source_t source_of (channel_input_selection_t selection)
 {
@@ -128,8 +129,17 @@ void control_voltage_update (uint8_t channel)
     params.comp_off = v->comp_off;
     const comp_control_t comp = v->comp_control;
     xSemaphoreGive(channel_control_mutexes[channel]);
+    params.master_fader = console_state_master_fader();
+#if INPUT_GAIN_ALT_LOCAL
+    // console channel 02 only: bucket 1 (from the master, or solo mode) and its second channel (CONFIG.h)
+    params.input_gain_alt = (channel == INPUT_GAIN_ALT_LOCAL - 1U) && console_state_wiring() == 1;
+#endif
 
+#if COMP_LOOP_ENABLED
     compressor_set_knobs(channel, &comp, params.comp_off); // cheap when nothing changed
+#else
+    (void)comp; // the compressor's loop isn't started (CONFIG.h): its outputs just hold 0 dB, nothing to update
+#endif
 
     // the maths runs only when something changed; this is called every I2C frame
     if (s_have_last[channel] && memcmp(&params, &s_last[channel], sizeof(params)) == 0) return;
@@ -138,7 +148,9 @@ void control_voltage_update (uint8_t channel)
 
     cv_result_t result;
     cv_compute(&params, &s_state[channel], &result);
+#if COMP_LOOP_ENABLED
     compressor_set_extra_gain(channel, result.comp_extra_db); // what the main VCA CVs couldn't reach
+#endif
 
     I2C_TypeDef *bus = CV_DAC_BUS[channel]; // written here, sent by that bus's own I2C task
     for (uint8_t cv = 0; cv < CV_COUNT; cv++)
@@ -146,6 +158,13 @@ void control_voltage_update (uint8_t channel)
         // only marks a DAC for rewriting when a value changed
         mcp4728_cache_write(bus, CV_DAC_SLOTS[cv].addr, CV_DAC_SLOTS[cv].output, result.code[cv]);
     }
+#if INPUT_GAIN_ALT_LOCAL
+    if (params.input_gain_alt) // the same input gain code on the old gain-reduction output too (0x63 A)
+    {
+        mcp4728_cache_write(bus, INPUT_GAIN_ALT_ADDR, INPUT_GAIN_ALT_OUTPUT, result.code[CV_INPUT_GAIN]);
+    }
+#endif
+    s_at_max[channel] = result.at_max;
 #if DEVELOPER_MODE
     // every routing-board switch the channel sets, printed whenever any of them changes: shows that the EQ
     // cut lines (LF_CUT, HF_CUT, LMF_CUT, HMF_CUT) go on as a gain knob is turned below 0 dB
@@ -171,6 +190,13 @@ void control_voltage_update (uint8_t channel)
 #endif
     routing_switches_set(channel, result.switches); // only sends when a bit changed
     s_comp_extra_db[channel] = result.comp_extra_db;
+}
+
+uint8_t control_voltage_at_max (void)
+{
+    uint8_t mask = 0;
+    for (uint8_t ch = 0; ch < CHANNELS; ch++) if (s_at_max[ch]) mask |= (uint8_t)(1U << ch);
+    return mask;
 }
 
 float control_voltage_comp_extra_db (uint8_t channel)

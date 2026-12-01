@@ -30,6 +30,7 @@
 #define CH_COLOR_HEADER        UI_RGB(0x2C, 0x2C, 0x38) // title strip (mockup C.edge)
 #define CH_COLOR_HEADER_LIT    UI_RGB(0x60, 0x60, 0x6E) // title strip's lighter flash while selected
 #define CH_COLOR_NUMBER        UI_RGB(0xA0, 0xA0, 0xB4) // channel number
+#define CH_COLOR_NAME          UI_RGB(0xE6, 0xE6, 0xF0) // the track's name, next to the number: brighter than it
 #define CH_COLOR_INPUT_MIC     UI_RGB(0xFF, 0x48, 0x48) // input type in the title strip: MIC red
 #define CH_COLOR_INPUT_LINE    UI_RGB(0xFF, 0xFF, 0xFF) //                                LINE white
 #define CH_COLOR_INPUT_HIZ     UI_RGB(0x8C, 0xFF, 0x8C) //                                HI-Z light green
@@ -78,6 +79,11 @@
 #define CH_TEXT_SIZE   24 // the 24-pixel font (12 x 24 per character)
 #define CH_INPUT_SIZE  16 // input type (MIC, LINE, HI-Z): the 16-pixel font (8 x 16 per character)
 #define CH_INPUT_Y     ((CH_HEADER_H - CH_INPUT_SIZE) / 2) // centred in the strip: row 6
+/* The track's name between them, from the master (the app sets it), "Track" until it has one. In the 24-pixel font
+   when it fits (13 characters), otherwise the 16-pixel one (20), cut short if even that is too long. */
+#define CH_NAME_MAX     20      // as the master's CHANNEL_NAME_MAX
+#define CH_NAME_DEFAULT "Track"
+#define CH_NAME_GAP     8       // from the number, and from the input type
 
 /* Right under it, when muted or soloed: a bar the same height. Both at once: MUTE left half, SOLO right half. */
 #define CH_BAR_Y       CH_HEADER_H // rows 28-55
@@ -188,6 +194,7 @@ typedef enum
 typedef struct
 {
     uint8_t number;        //!< console channel 1-99, shown as two digits; 0 shows "--" (not known yet)
+    const char *name;      //!< the track's name; NULL or "" shows CH_NAME_DEFAULT
     channel_input_t input;
     bool muted;
     bool soloed;
@@ -274,8 +281,9 @@ typedef struct
 /** Memory for the shapes of a whole screen; keep it alive until the region has been drawn. */
 typedef struct
 {
-    ui_text_t texts[10];
+    ui_text_t texts[12];
     char number[4];
+    char name[CH_NAME_MAX + 1];
     ui_rect_t rects[12];
 } channel_screen_parts_t;
 
@@ -296,8 +304,9 @@ typedef struct
 /** Memory for the shapes of the title strip on its own. */
 typedef struct
 {
-    ui_text_t texts[2];
+    ui_text_t texts[3];
     char number[4];
+    char name[CH_NAME_MAX + 1];
     ui_rect_t rects[1];
 } channel_header_parts_t;
 

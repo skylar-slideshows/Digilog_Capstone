@@ -8,6 +8,7 @@
 */
 
 #include "ui/channel_screen.h"
+#include <string.h>
 #include "cv_mapping.h"
 #include <math.h>
 #include <stddef.h>
@@ -517,8 +518,8 @@ static const void *middle_context (const channel_screen_state_t *s, channel_view
 /*=============================== SHAPES ================================*/
 
 /** Title strip, number and input type. Returns the shape counts through rect_count and text_count. */
-static void header_shapes (const channel_screen_state_t *s, char number[4], ui_rect_t *rects, uint8_t *rect_count,
-                           ui_text_t *texts, uint8_t *text_count)
+static void header_shapes (const channel_screen_state_t *s, char number[4], char name[CH_NAME_MAX + 1], ui_rect_t *rects,
+                           uint8_t *rect_count, ui_text_t *texts, uint8_t *text_count)
 {
     const uint8_t n = (uint8_t)(s->number % 100U);
     number[0] = n ? (char)('0' + n / 10U) : '-'; // 0: not known yet (the master hasn't said which channels)
@@ -533,11 +534,28 @@ static void header_shapes (const channel_screen_state_t *s, char number[4], ui_r
         [CH_INPUT_HIZ] = CH_COLOR_INPUT_HIZ,
     };
 
+    const int16_t input_x = (int16_t)(UI_SCREEN_W - CH_TEXT_MARGIN - ui_text_width(input, CH_INPUT_SIZE));
     rects[(*rect_count)++] = (ui_rect_t){0, 0, UI_SCREEN_W - 1, CH_HEADER_H - 1, s->title_lit ? CH_COLOR_HEADER_LIT : CH_COLOR_HEADER};
     texts[(*text_count)++] = (ui_text_t){CH_TEXT_MARGIN, CH_TEXT_Y, CH_TEXT_SIZE, number_colour(s), number};
-    texts[(*text_count)++] = (ui_text_t){
-        (int16_t)(UI_SCREEN_W - CH_TEXT_MARGIN - ui_text_width(input, CH_INPUT_SIZE)), CH_INPUT_Y, CH_INPUT_SIZE, INPUT_COLOURS[which], input,
-    };
+    texts[(*text_count)++] = (ui_text_t){input_x, CH_INPUT_Y, CH_INPUT_SIZE, INPUT_COLOURS[which], input};
+
+    // the track's name between them: the large font when it fits, else the small one, cut short if need be
+    const char *from = (s->name != NULL && s->name[0] != '\0') ? s->name : CH_NAME_DEFAULT;
+    size_t len = strlen(from);
+    if (len > CH_NAME_MAX) len = CH_NAME_MAX;
+    memcpy(name, from, len);
+    name[len] = '\0';
+    const int16_t name_x = (int16_t)(CH_TEXT_MARGIN + ui_text_width(number, CH_TEXT_SIZE) + CH_NAME_GAP);
+    const int16_t room = (int16_t)(input_x - CH_NAME_GAP - name_x);
+    uint8_t size = CH_TEXT_SIZE;
+    int16_t y = CH_TEXT_Y;
+    if ((int16_t)ui_text_width(name, CH_TEXT_SIZE) > room)
+    {
+        size = CH_INPUT_SIZE;
+        y = CH_INPUT_Y;
+        while (len > 0U && (int16_t)ui_text_width(name, CH_INPUT_SIZE) > room) name[--len] = '\0';
+    }
+    if (len > 0U) texts[(*text_count)++] = (ui_text_t){name_x, y, size, CH_COLOR_NAME, name};
 }
 
 /** The MUTE/SOLO bars for the slot under the title strip (none if neither) */
@@ -684,7 +702,7 @@ void channel_screen_full (ui_region_t *region, channel_screen_parts_t *parts, co
                           channel_views_t *views)
 {
     uint8_t rect_count = 0, text_count = 0;
-    header_shapes(state, parts->number, parts->rects, &rect_count, parts->texts, &text_count);
+    header_shapes(state, parts->number, parts->name, parts->rects, &rect_count, parts->texts, &text_count);
     bar_slot_shapes(state, parts->rects, &rect_count, parts->texts, &text_count);
     low_popup_shapes(state, parts->rects, &rect_count, parts->texts, &text_count);
     rect_count = (uint8_t)(rect_count + pan_rects(&parts->rects[rect_count], state->pan_fill, true));
@@ -708,7 +726,7 @@ void channel_screen_full (ui_region_t *region, channel_screen_parts_t *parts, co
 void channel_screen_header (ui_region_t *region, channel_header_parts_t *parts, const channel_screen_state_t *state)
 {
     uint8_t rect_count = 0, text_count = 0;
-    header_shapes(state, parts->number, parts->rects, &rect_count, parts->texts, &text_count);
+    header_shapes(state, parts->number, parts->name, parts->rects, &rect_count, parts->texts, &text_count);
 
     *region = (ui_region_t){
         .x0 = 0,

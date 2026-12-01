@@ -8,6 +8,7 @@
 */
 
 #include "FreeRTOS_apps/bucket_link.h"
+#include "mix/master_fader.h"
 #include "hardware_drivers/bucket_spi.h"
 #include "mix/mix_state.h"
 #include "mix/automation.h"
@@ -47,8 +48,15 @@ typedef struct
     bool ping_retry;           // the last check failed: checking again BUCKET_PING_RETRY_MS after it
     bool lost_alerted;         // "stopped answering" is on the screen (until it answers again)
     uint32_t chips_alerted;    // the I2C chips last reported missing (all ones: none)
+    // the master fader: sent when it changes, after a hello, and every MASTER_FADER_RESEND_MS anyway
+    bool mf_known;             // the bucket has had it since its hello
+    uint16_t mf_sent;
+    TickType_t mf_at;
+    volatile uint8_t at_max;   // "mx": bit per local channel asking its output VCAs for more than they give
     bucket_link_stats_t stats;
 } link_t;
+
+#define MASTER_FADER_RESEND_MS 250
 
 #define SW_SOLO 4 // sw id of SOLO
 
@@ -109,12 +117,14 @@ static void take_report (uint8_t bucket, const char *r, const char *end, TickTyp
         if (read_number(&p, end, CONSOLE_CHANNELS - 1U, &ch) && read_number(&p, end, CTRL_IDS - 1U, &id) &&
             read_number(&p, end, 65535U, &value))
         {
-            const uint16_t before = mix_state_knob((uint16_t)ch, (uint8_t)id);
+            // where it was: at the playhead while AUTO REC records, otherwise the mix's value
+            const uint16_t before = id < MIX_KNOBS ? automation_lane_now((uint16_t)ch, (uint8_t)id) : mix_state_knob((uint16_t)ch, (uint8_t)id);
             if (!automation_record((uint16_t)ch, (uint8_t)id, (uint16_t)value, (uint32_t)when, AUTOMATION_REPORT_LATENCY_MS))
             {
                 mix_state_set_knob((uint16_t)ch, (uint8_t)id, (uint16_t)value);
-                console_sel_knob_moved((uint16_t)ch, (uint8_t)id, before, (uint16_t)value); // the other selected channels follow
             }
+            // the other selected channels follow by the same amount (recorded too while recording); not with CTRL held
+            console_sel_knob_moved((uint16_t)ch, (uint8_t)id, before, (uint16_t)value, (uint32_t)when);
             remote_report(app, (uint16_t)snprintf(app, sizeof(app), "$ud %u %u %u^", (unsigned)ch, (unsigned)id, (unsigned)value));
         }
     }
@@ -128,11 +138,13 @@ static void take_report (uint8_t bucket, const char *r, const char *end, TickTyp
         uint8_t v = (uint8_t)(*p - '0');
         const bool two = p + 1 < end && (p[1] == '0' || p[1] == '1');
         if (two) v = (uint8_t)(v * 2U + (uint8_t)(p[1] - '0'));
+        const uint8_t before = (uint8_t)automation_lane_now((uint16_t)ch, AUTO_LANE_SW(id));
         const bool recorded = automation_record((uint16_t)ch, AUTO_LANE_SW(id), v, (uint32_t)when, AUTOMATION_REPORT_LATENCY_MS);
         if (!recorded || id == SW_SOLO) // SOLO always: it decides which channels every bucket keeps in the mix
         {
             mix_state_set_switch((uint16_t)ch, (uint8_t)id, v);
         }
+        console_sel_switch_changed((uint16_t)ch, (uint8_t)id, before, v, (uint32_t)when); // the other selected channels
         remote_report(app, (uint16_t)snprintf(app, sizeof(app), "$sw %u %u %.*s^", (unsigned)ch, (unsigned)id, two ? 2 : 1, p));
     }
     else if (end - r >= 5 && strncmp(r, "sel ", 4) == 0) // the bucket's own selection (the master normally sets it)
@@ -145,6 +157,12 @@ static void take_report (uint8_t bucket, const char *r, const char *end, TickTyp
     {
         p = r + 5;
         if (read_number(&p, end, CONSOLE_CHANNELS - 1U, &ch)) console_sel_press((uint16_t)ch);
+    }
+    else if (end - r > 3 && strncmp(r, "mx ", 3) == 0) // channels at their output VCAs' most gain
+    {
+        p = r + 3;
+        uint32_t mask;
+        if (read_number(&p, end, (1UL << CHANNELS_PER_BUCKET) - 1UL, &mask)) s_link[bucket].at_max = (uint8_t)mask;
     }
     else if (end - r > 6 && strncmp(r, "xsolo ", 6) == 0) // SOLO double tapped: this channel alone
     {
@@ -217,6 +235,8 @@ static bool take_packet (uint8_t bucket, const uint8_t *rx, uint16_t len, TickTy
             l->want_sel = true;                                    // and the selection
             l->names = (uint8_t)((1U << CHANNELS_PER_BUCKET) - 1U); // and its channels' names
             l->last_seq = 0;                                       // it has started counting again
+            l->mf_known = false;                                   // and the master fader
+            l->at_max = 0;                                         // it reports that again when it's so
             l->status = BUCKET_CONNECTING;
             // "hi XXXXXXXX": which of its 32 I2C chips answered at its start-up (older buckets send just "hi")
             if (hash - body == 11 && body[2] == ' ')
@@ -282,6 +302,19 @@ static void build_window (uint8_t bucket, uint8_t *tx)
     // another bucket is soloed
     const unsigned flags = (control_ctrl_held() ? 1U : 0U) | (console_sel_remote_solo(bucket) ? 2U : 0U);
     put(tx, &n, cmd, (uint16_t)snprintf(cmd, sizeof(cmd), "%%st %u%%", flags));
+
+    // the master fader (P): its dB go on every channel's main output (mix/master_fader.h)
+    const uint16_t mf = master_fader_get();
+    const TickType_t now = xTaskGetTickCount();
+    if (!l->mf_known || mf != l->mf_sent || (TickType_t)(now - l->mf_at) >= pdMS_TO_TICKS(MASTER_FADER_RESEND_MS))
+    {
+        if (put(tx, &n, cmd, (uint16_t)snprintf(cmd, sizeof(cmd), "%%mf %u%%", (unsigned)mf)))
+        {
+            l->mf_known = true;
+            l->mf_sent = mf;
+            l->mf_at = now;
+        }
+    }
 
     if (l->want_base) // it said hello: which channels it holds
     {
@@ -486,6 +519,17 @@ bool bucket_link_listening (uint8_t bucket)
     if (bucket >= BUCKET_COUNT) return false;
     const bucket_status_t st = s_link[bucket].status;
     return st == BUCKET_PRESENT || st == BUCKET_CONNECTING || st == BUCKET_LOST;
+}
+
+uint32_t bucket_link_at_max (void)
+{
+    uint32_t mask = 0;
+    for (uint8_t b = 0; b < BUCKET_COUNT; b++)
+    {
+        if (!bucket_link_listening(b)) continue; // gone: whatever it said last no longer counts
+        mask |= (uint32_t)s_link[b].at_max << (b * CHANNELS_PER_BUCKET);
+    }
+    return mask;
 }
 
 void bucket_link_name_get (uint16_t channel, char out[CHANNEL_NAME_MAX + 1])

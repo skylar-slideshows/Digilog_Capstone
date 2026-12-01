@@ -403,6 +403,7 @@ static void link_task (void *argument)
             if (!heard) printf("\r\nMaster link: master heard, %lu ms after start-up (%lu windows)\n", (unsigned long)now, (unsigned long)s_windows);
             else if (quiet) printf("\r\nMaster link: master back\n");
 #endif
+            if (quiet) report_resend_at_max(); // back after a silence (it may have restarted): "mx" again
             heard = true;
             quiet = false;
         }

@@ -376,6 +376,14 @@ void automation_tick (void)
     xSemaphoreGive(s_lock);
 }
 
+uint16_t automation_lane_now (uint16_t ch, uint8_t lane)
+{
+    if (ch >= AUTO_CHANNELS || lane >= AUTO_LANES) return 0;
+    // recording: the DAW plays, so every lane has been put where the playhead is (a seek, then the moves)
+    if (s_rec == AUTO_REC_RECORDING) return s_out[ch][lane];
+    return static_value(ch, lane);
+}
+
 bool automation_record (uint16_t ch, uint8_t lane, uint16_t value, uint32_t tick, uint32_t latency_ms)
 {
     if (s_rec != AUTO_REC_RECORDING || ch >= AUTO_CHANNELS || lane >= AUTO_LANES) return false;

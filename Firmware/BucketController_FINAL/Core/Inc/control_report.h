@@ -22,6 +22,8 @@
   *   13 LMF gain   14 LMF freq   15 LMF Q   16 LF gain   17 LF freq   18 comp input   19 attack
   *   20 threshold   21 release   22 (de-ess: not used)   23 ratio   24 comp output   25 pan   26 fader
   * Switch ids (sw): 0 input type   1 phase   2 +48V   3 HPF   4 solo   5 mute   6 insert   7 pre-fader insert
+  *   8 EQ bypassed   9 compressor bypassed   10 sends bypassed (saved and automated like the others)
+  * Also "mx <mask>": bit per local channel asking its output VCAs for more than they give (master fader red).
   *
   * Everything here runs in the master link's task, so it needs no locks of its own.
   **********************************************************************************
@@ -35,7 +37,7 @@
 #include "control_integration/control_interface.h"
 
 #define REPORT_KNOBS    27 // ud ids 0-26
-#define REPORT_SWITCHES 8  // sw ids 0-7
+#define REPORT_SWITCHES 11 // sw ids 0-10
 #define KNOB_FADER      26
 
 /** A knob id's value as the protocol carries it (0-65535; signed controls + 32768). False for a bad id. */
@@ -65,6 +67,9 @@ void report_mark_switch (uint8_t channel, uint8_t id);
 
 /** The master's "%dump%": every control on every channel, and the selection, reported again */
 void report_dump (void);
+
+/** Sends "mx" again with the next reports (the master has come back: it may have restarted and forgotten) */
+void report_resend_at_max (void);
 
 /** Panel events for the master, sent once each (any task):
  *  "selp <ch>"  SEL was pressed on a channel - the master decides the selection across the console

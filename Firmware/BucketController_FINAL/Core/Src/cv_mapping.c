@@ -304,6 +304,31 @@ void cv_compute (const cv_params_t *p, cv_state_t *state, cv_result_t *out)
             out->comp_extra_db = louder - OUT_FLOOR_DB;
         }
     }
+
+    // The master fader (the master has no VCA): its dB go on both output VCAs, on top of all the above, but only
+    // as far as they reach. None of it goes to the compressor: E above stays what the channel itself asks for.
+    // At_max: the channel asks for more than its output VCAs give (the master screen flashes its fader red).
+    out->at_max = false;
+    if (!isinf(louder))
+    {
+        const float master = cv_fader_db(p->master_fader); // -inf when fully down: the mix goes off (below)
+        if (isinf(master))
+        {
+            gain_l = gain_r = -INFINITY;
+        }
+        else
+        {
+            gain_l += master;
+            gain_r += master;
+            const float top = gain_l > gain_r ? gain_l : gain_r;
+            if (top > OUT_CEIL_DB)
+            {
+                gain_l -= top - OUT_CEIL_DB;
+                gain_r -= top - OUT_CEIL_DB;
+            }
+            out->at_max = louder + master > OUT_CEIL_DB + 0.01f; // what was asked for, before any of it went to E
+        }
+    }
     out->code[CV_OUT_L] = output_code(gain_l);
     out->code[CV_OUT_R] = output_code(gain_r);
 
@@ -317,7 +342,9 @@ void cv_compute (const cv_params_t *p, cv_state_t *state, cv_result_t *out)
 
     // mix bus: off when muted, when the fader is fully down, or when another channel is soloed and this one
     // isn't. Only the mix bus: the sends keep going.
-    if (!p->muted && p->fader > 0 && (p->soloed || !p->other_soloed)) sw |= RS_MIX_ON;
+    // The master fader fully down takes every channel off it too.
+    if (!p->muted && p->fader > 0 && p->master_fader > 0 && (p->soloed || !p->other_soloed)) sw |= RS_MIX_ON;
+    if ((sw & RS_MIX_ON) == 0U) out->at_max = false; // not in the mix: it isn't what the master fader is about
 
     out->switches = sw;
 }

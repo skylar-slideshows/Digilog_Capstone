@@ -13,6 +13,7 @@
 #include "FreeRTOS_apps/bucket_link.h"
 #include "FreeRTOS_apps/daw_control.h"
 #include "mix/automation.h"
+#include "mix/master_fader.h"
 #include "control_integration/control_interface.h"
 #include "FreeRTOS_apps/alerts.h"
 #include "CONFIG.h"
@@ -28,7 +29,9 @@
 #define HEADER_H  64
 #define LIST_X    24
 #define LIST_Y    112
-#define LIST_W    (SCREEN_W - 2 * LIST_X)
+#define MF_W      150                             // the master fader's column, right of the list
+#define MF_X      (SCREEN_W - 24 - MF_W)
+#define LIST_W    (MF_X - 16 - LIST_X)
 #define ROW_H     40
 #define ROWS      9
 #define KEY_W     196
@@ -51,6 +54,12 @@ static const int16_t KEY_CX[SCREEN_BUTTONS] = {102, 367, 658, 922};
 #define C_CHOSEN   0xE08A1E // the mix chosen (load / delete offered)
 #define C_KEY      0x2A3138
 #define C_MSG      0xF2C400
+#define C_MF_TRACK 0x3A424A // the master fader's slot...
+#define C_MF_CAP   0xD0D6DC // ...its cap...
+#define C_MF_EDGE  0x2A3138 // ...and its column's edge (C_CURSOR while the knob sets it)
+#define C_MF_MAX   0xE0302C // flashing red: a channel can't go any louder
+
+#define MF_FLASH_MS 250U
 
 typedef enum
 {
@@ -58,6 +67,7 @@ typedef enum
     MODE_CHOSEN,
     MODE_CONFIRM_DELETE,
     MODE_CONFIRM_FORMAT,
+    MODE_MASTER,          // MASTER soft key on: the knob sets the master fader
 } ui_mode_t;
 
 static struct
@@ -78,6 +88,12 @@ static struct
     int8_t rec_shown;       // AUTO REC as last drawn (and its flash)
     lv_obj_t *key[SCREEN_BUTTONS];
     lv_obj_t *box[BUCKET_COUNT];
+
+    // the master fader's column: as last drawn
+    lv_obj_t *mf_box, *mf_cap, *mf_value, *mf_title;
+    int32_t mf_shown_p;     // -1: not drawn yet
+    int8_t mf_shown_look;   // 0 normal, 1 the knob sets it, plus 2 while flashing red
+    uint32_t at_max_shown;  // channels at their maximum, as last printed
 
     // an alert (alerts.c) over everything until a button under the screen is pressed
     lv_obj_t *alert_box, *alert_text, *alert_hint;
@@ -201,7 +217,11 @@ static void draw_list (void)
         lv_label_set_text(s.row[i], name);
 
         // the cursor's row: its own colour (one local style); the others: the row style's
-        if (idx == s.cursor) lv_obj_set_style_bg_color(s.row[i], lv_color_hex(s.mode == MODE_BROWSE ? C_CURSOR : C_CHOSEN), 0);
+        if (idx == s.cursor)
+        {
+            const uint32_t c = s.mode == MODE_BROWSE ? C_CURSOR : (s.mode == MODE_MASTER ? C_KEY : C_CHOSEN);
+            lv_obj_set_style_bg_color(s.row[i], lv_color_hex(c), 0);
+        }
         else lv_obj_remove_local_style_prop(s.row[i], LV_STYLE_BG_COLOR, 0);
     }
 
@@ -220,6 +240,11 @@ static void keys_for_mode (const char *label[SCREEN_BUTTONS], uint8_t *on_mask, 
         case MODE_BROWSE:
             if (s.card == MIX_OK) { label[0] = "SAVE NEW"; on = 0x1; }
             else if (s.card == MIX_NOT_FORMATTED) { label[3] = "FORMAT"; on = 0x8; }
+            label[2] = "MASTER"; // the knob to the master fader
+            break;
+        case MODE_MASTER:
+            label[2] = "MASTER"; label[3] = "0 dB";
+            on = 0x4 | 0x8;
             break;
         case MODE_CHOSEN:
             label[0] = "LOAD"; label[1] = "DELETE"; label[3] = "CANCEL";
@@ -287,6 +312,7 @@ static void print_screen (void)
 {
     static const struct { const char *key, *says; } SAYS[] = {
         {"SAVE NEW", "Save new mix"}, {"LOAD", "Load mix"}, {"DELETE", "Delete"}, {"CANCEL", "Cancel"}, {"FORMAT", "Format SD card"},
+        {"MASTER", "Master fader"}, {"0 dB", "Master fader to 0 dB"},
     };
     printf("\r\n==== MIXES ====\r\n");
     if (s.card != MIX_OK) printf("  %s\r\n", mix_file_result_text(s.card));
@@ -304,6 +330,11 @@ static void print_screen (void)
         printf("Buttons: any of 1-4 to acknowledge%s\r\n", s.alert_waiting_shown > 1U ? " (more alerts waiting)" : "");
         return;
     }
+    {
+        char mf[16];
+        master_fader_text(master_fader_get(), mf, sizeof(mf));
+        printf("Master fader: %s%s\r\n", mf, s.mode == MODE_MASTER ? "   <- the knob sets it" : "");
+    }
     const char *label[SCREEN_BUTTONS];
     uint8_t on, flash;
     keys_for_mode(label, &on, &flash);
@@ -318,6 +349,7 @@ static void print_screen (void)
     if (s.mode == MODE_BROWSE) printf("Knob: turn to move the [ ], press to choose that mix\r\n");
     else if (s.mode == MODE_CONFIRM_DELETE) printf("Press 2 again to delete it; knob: back\r\n");
     else if (s.mode == MODE_CONFIRM_FORMAT) printf("Press 4 again to format the card (everything on it is lost)\r\n");
+    else if (s.mode == MODE_MASTER) printf("Knob: master fader, 0.5 dB a click (0.1 dB with CTRL held); press it or 3: back to the mixes\r\n");
     else printf("Knob: turn or press to go back\r\n");
 }
 
@@ -446,7 +478,12 @@ static void press (uint8_t key)
     switch (s.mode)
     {
         case MODE_BROWSE:
-            if (key == 0U && s.card == MIX_OK) save_new();
+            if (key == 2U)
+            {
+                s.mode = MODE_MASTER;
+                message("The knob now sets the master fader (CTRL held: finer steps)");
+            }
+            else if (key == 0U && s.card == MIX_OK) save_new();
             else if (key == 3U && s.card == MIX_NOT_FORMATTED)
             {
                 s.mode = MODE_CONFIRM_FORMAT;
@@ -474,6 +511,113 @@ static void press (uint8_t key)
             else message("");
             s.mode = MODE_BROWSE;
             break;
+        case MODE_MASTER:
+            if (key == 2U) { s.mode = MODE_BROWSE; message(""); }
+            else if (key == 3U) master_fader_set(MASTER_FADER_0DB_P);
+            break;
+    }
+}
+
+/*=============================== MASTER FADER ================================*/
+// The column right of the list: "MASTER", a slot with a cap at the master fader's position (a channel fader's
+// scale), the level under it. Its edge goes blue while the knob sets it (MASTER soft key); the cap and the edge
+// flash red while any channel asks for more than its output VCAs give (bucket_link_at_max).
+
+#define MF_Y        LIST_Y
+#define MF_H        (ROWS * ROW_H - 4)
+#define MF_SLOT_W   6
+#define MF_SLOT_X   (MF_X + MF_W - 44)
+#define MF_SLOT_TOP (MF_Y + 54)
+#define MF_SLOT_H   (MF_H - 54 - 58)
+#define MF_CAP_W    34
+#define MF_CAP_H    14
+
+static int32_t mf_row (uint16_t p)
+{
+    return MF_SLOT_TOP + (int32_t)((uint32_t)(65535U - p) * (uint32_t)MF_SLOT_H / 65535U);
+}
+
+static void master_fader_create (lv_obj_t *scr)
+{
+    s.mf_box = lv_obj_create(scr);
+    lv_obj_add_style(s.mf_box, &st_plain, 0);
+    lv_obj_set_style_bg_color(s.mf_box, lv_color_hex(C_BG), 0);
+    lv_obj_set_style_radius(s.mf_box, 6, 0);
+    lv_obj_set_style_border_width(s.mf_box, 3, 0);
+    lv_obj_set_style_border_color(s.mf_box, lv_color_hex(C_MF_EDGE), 0);
+    lv_obj_set_pos(s.mf_box, MF_X, MF_Y);
+    lv_obj_set_size(s.mf_box, MF_W, MF_H);
+    lv_obj_set_scrollable(s.mf_box, false);
+
+    s.mf_title = label_at(scr, &st_big, MF_X, MF_Y + 10, MF_W, 34);
+    lv_obj_set_style_text_align(s.mf_title, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(s.mf_title, "MASTER");
+
+    lv_obj_t *slot = lv_obj_create(scr);
+    lv_obj_add_style(slot, &st_plain, 0);
+    lv_obj_set_style_bg_color(slot, lv_color_hex(C_MF_TRACK), 0);
+    lv_obj_set_pos(slot, MF_SLOT_X, MF_SLOT_TOP);
+    lv_obj_set_size(slot, MF_SLOT_W, MF_SLOT_H);
+
+    // the scale: a channel fader's marks (P from its law, mix/master_fader.c)
+    static const struct { uint16_t p; const char *text; } MARK[] = {
+        {65535, "+12"}, {57140, "+6"}, {44380, "0"}, {32007, "-6"}, {23612, "-12"}, {18160, "-20"},
+        {8828, "-40"}, {0, "-inf"}, // -60 (P 2543) would sit on top of -inf
+    };
+    for (uint8_t i = 0; i < sizeof(MARK) / sizeof(MARK[0]); i++)
+    {
+        lv_obj_t *l = label_at(scr, &st_small, MF_X + 8, mf_row(MARK[i].p) - 8, MF_SLOT_X - 16 - (MF_X + 8), 18);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_label_set_text(l, MARK[i].text);
+    }
+
+    s.mf_cap = lv_obj_create(scr);
+    lv_obj_add_style(s.mf_cap, &st_plain, 0);
+    lv_obj_set_style_radius(s.mf_cap, 3, 0);
+    lv_obj_set_style_bg_color(s.mf_cap, lv_color_hex(C_MF_CAP), 0);
+    lv_obj_set_size(s.mf_cap, MF_CAP_W, MF_CAP_H);
+    lv_obj_set_pos(s.mf_cap, MF_SLOT_X + MF_SLOT_W / 2 - MF_CAP_W / 2, mf_row(MASTER_FADER_0DB_P) - MF_CAP_H / 2);
+
+    s.mf_value = label_at(scr, &st_big, MF_X, MF_Y + MF_H - 46, MF_W, 34);
+    lv_obj_set_style_text_align(s.mf_value, LV_TEXT_ALIGN_CENTER, 0);
+    s.mf_shown_p = -1;
+    s.mf_shown_look = -1;
+}
+
+/** Brings the column up to date: cheap when nothing changed */
+static void master_fader_draw (TickType_t now)
+{
+    const uint16_t p = master_fader_get();
+    if ((int32_t)p != s.mf_shown_p)
+    {
+        s.mf_shown_p = p;
+        lv_obj_set_y(s.mf_cap, mf_row(p) - MF_CAP_H / 2);
+        char t[16];
+        master_fader_text(p, t, sizeof(t));
+        lv_label_set_text(s.mf_value, t);
+    }
+
+    const uint32_t at_max = bucket_link_at_max();
+    const bool red = at_max != 0U && ((now / pdMS_TO_TICKS(MF_FLASH_MS)) & 1U) != 0U;
+    const int8_t look = (int8_t)((s.mode == MODE_MASTER ? 1 : 0) | (red ? 2 : 0));
+    if (look != s.mf_shown_look)
+    {
+        s.mf_shown_look = look;
+        const uint32_t edge = red ? C_MF_MAX : (s.mode == MODE_MASTER ? C_CURSOR : C_MF_EDGE);
+        lv_obj_set_style_border_color(s.mf_box, lv_color_hex(edge), 0);
+        lv_obj_set_style_bg_color(s.mf_cap, lv_color_hex(red ? C_MF_MAX : C_MF_CAP), 0);
+    }
+
+    if (at_max != s.at_max_shown) // said once on the log, when it starts or stops
+    {
+        s.at_max_shown = at_max;
+        if (at_max == 0U) printf("\r\nMaster fader: no channel at its maximum now\r\n");
+        else
+        {
+            printf("\r\nMaster fader: at their maximum (can't get any louder):");
+            for (uint16_t ch = 0; ch < CONSOLE_CHANNELS; ch++) if ((at_max >> ch) & 1UL) printf(" %02u", (unsigned)(ch + 1U));
+            printf("\r\n");
+        }
     }
 }
 
@@ -542,6 +686,8 @@ void ui_mixes_create (void)
         s.key[k] = label_at(scr, &st_key, KEY_CX[k] - KEY_W / 2, KEY_Y, KEY_W, KEY_H);
     }
 
+    master_fader_create(scr); // right of the list
+
     // the alert overlay: on top of everything, hidden until there's an alert
     s.alert_box = lv_obj_create(scr);
     lv_obj_add_style(s.alert_box, &st_plain, 0);
@@ -608,6 +754,12 @@ void ui_mixes_update (void)
         }
     }
 
+    if (in.turns != 0 && s.mode == MODE_MASTER) // the master fader: the list stays where it is
+    {
+        master_fader_step(in.turns, control_ctrl_held());
+        changed = true;
+        in.turns = 0;
+    }
     if (in.turns != 0)
     {
         if (s.count > 0U)
@@ -623,7 +775,8 @@ void ui_mixes_update (void)
     }
     for (uint8_t p = 0; p < in.knob_presses; p++)
     {
-        if (s.mode == MODE_BROWSE && s.count > 0U && s.card == MIX_OK) s.mode = MODE_CHOSEN;
+        if (s.mode == MODE_MASTER) { s.mode = MODE_BROWSE; message(""); }
+        else if (s.mode == MODE_BROWSE && s.count > 0U && s.card == MIX_OK) s.mode = MODE_CHOSEN;
         else if (s.mode != MODE_BROWSE) { s.mode = MODE_BROWSE; message(""); }
         changed = true;
     }
@@ -694,6 +847,8 @@ void ui_mixes_update (void)
         draw_list();
         draw_card_line();
     }
+
+    master_fader_draw(now);
 
     // the buckets' boxes
     for (uint8_t b = 0; b < BUCKET_COUNT; b++)

@@ -12,7 +12,7 @@
   *                                  "toggles": { "<tag>": true/false, ... },
   *                                  "cycles":  { "input_src": 0/1/2 },
   *                                  "insert": null, "chain": null }, ... },
-  *     "master": { "knobs":   { "aux_return_1": 0-65535, ... "aux_return_4" },
+  *     "master": { "knobs":   { "aux_return_1": 0-65535, ... "aux_return_4", "master_fader": 0-65535 },
   *                 "toggles": { "aux_return_1_to_mix": true/false, ... } },
   *     "automation": [ [ms, channel, "<tag>", value], ... ] }
   * "channels" and "master" are the static mix: each control's value wherever it has no moves
@@ -26,6 +26,7 @@
 */
 
 #include "mix/mix_file.h"
+#include "mix/master_fader.h"
 #include "mix/mix_state.h"
 #include "mix/mix_store.h"
 #include "mix/automation.h"
@@ -60,6 +61,7 @@ static const char *const KNOB_TAGS[MIX_KNOBS] = {
 #define TOGGLE_SEL (-1) // "sel" is kept with the toggles but isn't a switch
 static const struct { const char *tag; int8_t sw; } TOGGLES[] = {
     {"phase", 1}, {"48v", 2}, {"hpf", 3}, {"solo", 4}, {"mute", 5}, {"sel", TOGGLE_SEL}, {"insert", 6}, {"pre", 7},
+    {"eq_off", 8}, {"comp_off", 9}, {"sends_off", 10}, // the bypasses: saved, and automated like the others
 };
 #define TOGGLE_COUNT ((uint8_t)(sizeof(TOGGLES) / sizeof(TOGGLES[0])))
 
@@ -406,8 +408,9 @@ static void write_master (writer_t *w)
     for (uint8_t i = 0; i < AUX_RETURNS; i++)
     {
         master_tag(i, tag, sizeof(tag));
-        w_fmt(w, "      \"%s\": %u%s\n", tag, (unsigned)mix_state_get_master(i), i + 1U < AUX_RETURNS ? "," : "");
+        w_fmt(w, "      \"%s\": %u,\n", tag, (unsigned)mix_state_get_master(i));
     }
+    w_fmt(w, "      \"master_fader\": %u\n", (unsigned)master_fader_get()); // not automated: one value per mix
     w_str(w, "    },\n    \"toggles\": {\n");
     for (uint8_t i = 0; i < AUX_RETURNS; i++)
     {
@@ -586,6 +589,8 @@ typedef struct
     mix_load_report_t *report;
     uint16_t master[MIX_MASTER];       // "master"
     bool have_master;
+    uint16_t master_fader;             // "master": { "knobs": { "master_fader": P } }
+    bool have_master_fader;
     // "automation": the move being read, [ms, channel, "tag", value]
     uint32_t auto_t, last_t;
     int16_t auto_ch;
@@ -690,7 +695,13 @@ static void leaf (loader_t *L, uint8_t depth, leaf_t type, const char *text, int
     }
     if (strcmp(L->path[0], "master") == 0)
     {
-        // "master": { "knobs": { "aux_return_1": 49152 }, "toggles": { "aux_return_1_to_mix": true } }
+        // "master": { "knobs": { "aux_return_1": 49152, "master_fader": 44380 }, "toggles": { "aux_return_1_to_mix": true } }
+        if (depth == 3U && type == LEAF_NUMBER && strcmp(L->path[1], "knobs") == 0 && strcmp(L->path[2], "master_fader") == 0)
+        {
+            L->master_fader = (uint16_t)(number < 0 ? 0 : number > 65535 ? 65535 : number);
+            L->have_master_fader = true;
+            return;
+        }
         const int8_t lane = (depth == 3U) ? master_lane(L->path[2]) : -1;
         if (lane < 0 || (type != LEAF_NUMBER && type != LEAF_BOOL)) return;
         L->master[lane] = (uint16_t)(lane >= AUX_RETURNS ? (number != 0) : (number < 0 ? 0 : number > 65535 ? 65535 : number));
@@ -902,6 +913,7 @@ static mix_result_t do_load (const char *name, mix_load_report_t *report)
     const bool read_error = L.r.err;
     (void)f_close(&USERFile);
 
+    master_fader_set(L.have_master_fader ? L.master_fader : MASTER_FADER_0DB_P); // a mix from before it: 0 dB
     if (L.have_master)
     {
         uint16_t level[AUX_RETURNS];

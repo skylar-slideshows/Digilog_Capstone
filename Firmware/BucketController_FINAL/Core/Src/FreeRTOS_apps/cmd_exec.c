@@ -110,6 +110,9 @@ static bool do_sw (const char *p)
         case 5: v->muted = value != 0U; break;
         case 6: v->ins = value != 0U; break;
         case 7: v->pre_fader = value != 0U; break;
+        case 8: v->eq_off = value != 0U; break;     // bypasses: saved with the mix and automated like the rest
+        case 9: v->comp_off = value != 0U; break;
+        case 10: v->sends_off = value != 0U; break;
         default: break;
     }
     xSemaphoreGive(channel_control_mutexes[ch]);
@@ -187,6 +190,13 @@ bool cmd_exec (const char *frame)
         if (ok) console_state_set_link_flags((uint8_t)flags);
     }
     else if (is_verb(p, "chnm")) ok = do_chnm(p + 4);
+    else if (is_verb(p, "mf")) // the master fader (P), in every window
+    {
+        uint32_t value;
+        const char *q = p + 2;
+        ok = read_number(&q, 65535U, &value);
+        if (ok) console_state_set_master_fader((uint16_t)value);
+    }
     else if (is_verb(p, "dump"))
     {
         report_dump();

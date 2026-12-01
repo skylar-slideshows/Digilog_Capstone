@@ -88,6 +88,16 @@ static const uint32_t BUCKET_CS_GAP_US      = 10; // chip select high -> next tr
 #define AUTOMATION_REPORT_LATENCY_MS 7
 /** Which of B4-B6 is AUTO REC (0 = B4, 1 = B5, 2 = B6) */
 #define AUTO_REC_BUTTON             2
+#define FIRMWARE_VERSION "v1.07" // printed at start-up (the buckets show theirs on their start-up picture)
+/** The start-up screen on the big display (display/ui_splash.c): the DIGILOG logo fades in on black with
+ *  FIRMWARE_VERSION small in the bottom-right corner, stays while the master first looks for the buckets (each has
+ *  answered, or been given up after BUCKET_GIVE_UP_MS), at least SPLASH_MIN_MS from when it starts fading in and at
+ *  most SPLASH_MAX_MS, then fades out to the mixes screen. As the buckets' start-up picture. */
+#define SPLASH_FADE_IN_MS   500U
+#define SPLASH_MIN_MS       2000U
+#define SPLASH_MAX_MS       5000U
+#define SPLASH_FADE_OUT_MS  200U
+
 #define SHIFT_BUTTON                0 // B4 (SW12, "SHIFT"): held, not a toggle - SEL presses select a range
 #define CTRL_BUTTON                 1 // B5 (SW13, "CTRL"): held - SEL presses add or remove channels, knobs turn very finely
 static const uint32_t LOG_UART_TIMEOUT_MS = 10;

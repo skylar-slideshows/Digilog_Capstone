@@ -9,6 +9,7 @@
 
 #include "mix/console_sel.h"
 #include "mix/mix_state.h"
+#include "mix/automation.h"
 #include "FreeRTOS_apps/bucket_link.h"
 #include "FreeRTOS_apps/remote_cmd_handler.h"
 #include "control_integration/control_interface.h"
@@ -17,6 +18,7 @@
 #include <string.h>
 
 #define SW_SOLO 4 // sw id of SOLO
+#define SW_MUTE 5 // sw id of MUTE
 
 _Static_assert(CONSOLE_CHANNELS <= 32, "the selection is one 32-bit mask");
 
@@ -109,24 +111,30 @@ void console_sel_bucket_reported (uint8_t bucket, int16_t selected)
     }
 }
 
-void console_sel_knob_moved (uint16_t channel, uint8_t id, uint16_t before, uint16_t after)
+/** Whether a change on this channel moves the other selected ones: they're selected and CTRL isn't held */
+static bool links (uint16_t channel, uint32_t mask)
+{
+    if (channel >= CONSOLE_CHANNELS || ((mask >> channel) & 1UL) == 0UL) return false;
+    if ((mask & ~(1UL << channel)) == 0UL) return false; // no other channel selected
+    return !control_ctrl_held();                          // CTRL: only the one being changed
+}
+
+void console_sel_knob_moved (uint16_t channel, uint8_t id, uint16_t before, uint16_t after, uint32_t when)
 {
     const uint32_t mask = s_mask;
-    if (channel >= CONSOLE_CHANNELS || id >= MIX_KNOBS || ((mask >> channel) & 1UL) == 0UL) return;
-    if ((mask & ~(1UL << channel)) == 0UL) return; // no other channel selected
+    if (id >= MIX_KNOBS || !links(channel, mask)) return;
     const int32_t delta = (int32_t)after - (int32_t)before;
     if (delta == 0) return;
-
     for (uint16_t ch = 0; ch < CONSOLE_CHANNELS; ch++)
     {
         if (ch == channel || ((mask >> ch) & 1UL) == 0UL) continue;
-        const int32_t was = mix_state_knob(ch, id);
+        const int32_t was = automation_lane_now(ch, id); // where it is now (at the playhead while recording)
         int32_t v = was + delta;
         if (v < 0) v = 0;          // each stops at its own ends
         if (v > 65535) v = 65535;
         if (v == was) continue;
-        mix_state_set_knob(ch, id, (uint16_t)v);
-
+        // recorded as a move at the same time as the one turned, or else a change to the mix
+        if (!automation_record(ch, id, (uint16_t)v, when, AUTOMATION_REPORT_LATENCY_MS)) mix_state_set_knob(ch, id, (uint16_t)v);
         const uint8_t bucket = (uint8_t)(ch / CHANNELS_PER_BUCKET);
         char cmd[32];
         int n;
@@ -136,6 +144,33 @@ void console_sel_knob_moved (uint16_t channel, uint8_t id, uint16_t before, uint
             if (n > 0 && (size_t)n < sizeof(cmd)) (void)bucket_link_send(bucket, cmd, (uint16_t)n);
         }
         n = snprintf(cmd, sizeof(cmd), "$ud %u %u %u^", (unsigned)ch, (unsigned)id, (unsigned)v); // the app follows
+        if (n > 0 && (size_t)n < sizeof(cmd)) remote_report(cmd, (uint16_t)n);
+    }
+}
+
+void console_sel_switch_changed (uint16_t channel, uint8_t id, uint8_t before, uint8_t after, uint32_t when)
+{
+    const uint32_t mask = s_mask;
+    if (id >= MIX_SWITCHES || id == SW_SOLO || id == SW_MUTE || before == after || !links(channel, mask)) return;
+    for (uint16_t ch = 0; ch < CONSOLE_CHANNELS; ch++)
+    {
+        if (ch == channel || ((mask >> ch) & 1UL) == 0UL) continue;
+        const uint8_t lane = AUTO_LANE_SW(id);
+        if (automation_lane_now(ch, lane) == after) continue;
+        if (!automation_record(ch, lane, after, when, AUTOMATION_REPORT_LATENCY_MS)) mix_state_set_switch(ch, id, after);
+        const uint8_t bucket = (uint8_t)(ch / CHANNELS_PER_BUCKET);
+        const unsigned local = ch % CHANNELS_PER_BUCKET;
+        char cmd[32], value[3];
+        // the input type as two binary digits ("00" line, "01" mic, "10" hi-z), the others "0"/"1"
+        if (id == 0U) snprintf(value, sizeof(value), "%u%u", (unsigned)(after >> 1), (unsigned)(after & 1U));
+        else snprintf(value, sizeof(value), "%u", (unsigned)(after != 0U));
+        int n;
+        if (bucket_link_listening(bucket))
+        {
+            n = snprintf(cmd, sizeof(cmd), "%%sw %u %u %s%%", local, (unsigned)id, value);
+            if (n > 0 && (size_t)n < sizeof(cmd)) (void)bucket_link_send(bucket, cmd, (uint16_t)n);
+        }
+        n = snprintf(cmd, sizeof(cmd), "$sw %u %u %s^", (unsigned)ch, (unsigned)id, value);
         if (n > 0 && (size_t)n < sizeof(cmd)) remote_report(cmd, (uint16_t)n);
     }
 }

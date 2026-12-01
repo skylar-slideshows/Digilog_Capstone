@@ -72,6 +72,10 @@ void automation_tick (void);
  */
 bool automation_record (uint16_t channel, uint8_t lane, uint16_t value, uint32_t tick, uint32_t latency_ms);
 
+/** A lane's value right now: where the playhead has it while AUTO REC records, otherwise the mix's (static) value.
+ *  For moving the other selected channels by the same amount (console_sel.c). */
+uint16_t automation_lane_now (uint16_t channel, uint8_t lane);
+
 /** The master's aux return level (index 0-3) or in-the-mix switch (4-7) changed by hand (the panel's task) */
 void automation_master_moved (uint8_t index, uint16_t value);
 

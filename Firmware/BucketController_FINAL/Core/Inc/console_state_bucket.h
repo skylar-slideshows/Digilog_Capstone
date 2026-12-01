@@ -97,6 +97,11 @@ uint8_t console_channel_number (uint8_t local);
 /** A local channel's console channel index, 0-15 (the app's and master's numbering), or -1 until known */
 int16_t console_channel_index (uint8_t local);
 
+/** The master fader from "%mf <P>%" (a channel fader's law: 0 dB at P 44380, 0 = fully down). Until the master
+ *  sends one, and in solo mode: 0 dB. */
+void console_state_set_master_fader (uint16_t p);
+uint16_t console_state_master_fader (void);
+
 /** Stores a channel's name from "%chnm <ch> <name>%": surrounding spaces dropped, at most
  *  CHANNEL_NAME_MAX characters, anything outside plain ASCII replaced with '?', empty clears it */
 void console_state_set_name (uint8_t local, const char *name);

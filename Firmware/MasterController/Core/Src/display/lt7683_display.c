@@ -9,6 +9,7 @@
 
 #include "display/lt7683_display.h"
 #include "display/ui_mixes.h"
+#include "display/ui_splash.h"
 #include "LT768_Lib.h"
 #include "lvgl.h"
 #include "CONFIG.h"
@@ -90,6 +91,7 @@ static void lvgl_start (void)
     lv_display_set_flush_cb(disp, flush_cb);
 
     ui_mixes_create(); // the mixes on the SD card (mounts it)
+    ui_splash_create(); // over it: the DIGILOG logo while the master first looks for the buckets
 }
 
 
@@ -105,7 +107,10 @@ static void display_task (void *argument)
 
     for (;;)
     {
-        ui_mixes_update();                  // the screen knob and buttons, the card, the clock, the buckets
+        if (!ui_splash_update())            // the start-up logo first (it takes the knob and buttons meanwhile)
+        {
+            ui_mixes_update();              // the screen knob and buttons, the card, the clock, the buckets
+        }
         uint32_t wait = lv_timer_handler(); // draws whatever changed; says when it next needs to run
         if (wait < 5U) wait = 5U;
         if (wait > 20U) wait = 20U;         // the knob and buttons are read at least this often

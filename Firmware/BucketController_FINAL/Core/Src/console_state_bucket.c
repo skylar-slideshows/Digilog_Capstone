@@ -45,6 +45,7 @@ static volatile bool s_from_master; // the master has told us our channels
 static char s_names[CHANNELS][CHANNEL_NAME_MAX + 1];
 static volatile uint8_t s_link_flags;     // the master's %st% flags
 static volatile TickType_t s_link_flags_at; // when they last came
+static volatile uint16_t s_master_fader = 44380U; // the master fader (P): 0 dB until the master says
 
 bool console_state_set_base (uint32_t first)
 {
@@ -66,6 +67,16 @@ bool console_state_set_base (uint32_t first)
         s_first = (uint8_t)first;
     }
     return true;
+}
+
+void console_state_set_master_fader (uint16_t p)
+{
+    s_master_fader = p; // one 16-bit store: read whole by control_voltage.c
+}
+
+uint16_t console_state_master_fader (void)
+{
+    return s_master_fader;
 }
 
 void console_state_set_link_flags (uint8_t flags)
