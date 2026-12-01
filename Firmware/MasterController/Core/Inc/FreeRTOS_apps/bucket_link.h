@@ -79,6 +79,9 @@ void bucket_link_name (uint16_t channel, const char *name);
 /** A channel's name as last set ("" for none) (any task) */
 void bucket_link_name_get (uint16_t channel, char out[CHANNEL_NAME_MAX + 1]);
 
+/** A bucket's firmware version and build stamp, from its hello (false: it didn't say: before v1.08, or not heard) */
+bool bucket_link_firmware (uint8_t bucket, char version[12], uint32_t *stamp);
+
 /** Bit per console channel (0-based) whose bucket says it asks its output VCAs for more gain than they give:
  *  fader, its compressor OUTPUT and the master fader together past the top (the master fader flashes red) */
 uint32_t bucket_link_at_max (void);

@@ -32,6 +32,7 @@ typedef enum
     CMD_SETT,     // setting changed
     CMD_MD,       // mass data command
     CMD_TIME,     // the app's clock, "time YYYY-MM-DD HH:MM:SS": sets the master's (mix titles, file dates)
+    CMD_FW,       // bucket firmware from the app onto the SD card (FreeRTOS_apps/bucket_fw.h); its own replies
     CMD_COUNT,
     CMD_UNKNOWN = 0xFF
 } cmd_verb_t;

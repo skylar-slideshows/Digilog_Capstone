@@ -88,7 +88,7 @@ static const uint32_t BUCKET_CS_GAP_US      = 10; // chip select high -> next tr
 #define AUTOMATION_REPORT_LATENCY_MS 7
 /** Which of B4-B6 is AUTO REC (0 = B4, 1 = B5, 2 = B6) */
 #define AUTO_REC_BUTTON             2
-#define FIRMWARE_VERSION "v1.07" // printed at start-up (the buckets show theirs on their start-up picture)
+#define FIRMWARE_VERSION "v1.09" // printed at start-up (the buckets show theirs on their start-up picture)
 /** The start-up screen on the big display (display/ui_splash.c): the DIGILOG logo fades in on black with
  *  FIRMWARE_VERSION small in the bottom-right corner, stays while the master first looks for the buckets (each has
  *  answered, or been given up after BUCKET_GIVE_UP_MS), at least SPLASH_MIN_MS from when it starts fading in and at
@@ -97,6 +97,14 @@ static const uint32_t BUCKET_CS_GAP_US      = 10; // chip select high -> next tr
 #define SPLASH_MIN_MS       2000U
 #define SPLASH_MAX_MS       5000U
 #define SPLASH_FADE_OUT_MS  200U
+
+/** Bucket firmware over the link (FreeRTOS_apps/bucket_fw.h): how long each step may take before that bucket
+ *  is given up (it keeps its old firmware). Erasing its spare flash bank takes 3-5 s, its final check well
+ *  under a second, its restart a couple of seconds. */
+#define BUCKET_FW_ERASE_MS   15000U // asked to start, until it's ready for the image
+#define BUCKET_FW_STALL_MS   3000U  // no progress while the image goes over
+#define BUCKET_FW_CHECK_MS   3000U  // its check of the whole image
+#define BUCKET_FW_RESTART_MS 20000U // until it says hello with the new firmware
 
 #define SHIFT_BUTTON                0 // B4 (SW12, "SHIFT"): held, not a toggle - SEL presses select a range
 #define CTRL_BUTTON                 1 // B5 (SW13, "CTRL"): held - SEL presses add or remove channels, knobs turn very finely

@@ -40,6 +40,7 @@
 
 #include "FreeRTOS_apps/remote_cmd_handler.h"
 #include "FreeRTOS_apps/bucket_link.h"
+#include "FreeRTOS_apps/bucket_fw.h"
 #include "mix/mix_state.h"
 #include "mix/mix_file.h" // the clock
 #include <stdio.h>
@@ -66,6 +67,7 @@ static const char *const VERBS[CMD_COUNT] = {
     "sett", // CMD_SETT  setting
     "md",   // CMD_MD    mode
     "time", // CMD_TIME  the app's clock
+    "fw",   // CMD_FW    bucket firmware (bucket_fw.h)
 };
 
 
@@ -194,7 +196,7 @@ static void frame_complete (cmd_verb_t verb)
 
     if (verb == CMD_TIME) set_clock(rx);
 
-    if (verb == CMD_UD || verb == CMD_SW || verb == CMD_CHNM)
+    if (verb == CMD_UD || verb == CMD_SW || verb == CMD_CHNM || verb == CMD_FW)
     {
         if (relay_frames == NULL || xMessageBufferSend(relay_frames, rx, rx_len, 0) != rx_len)
         {
@@ -202,6 +204,7 @@ static void frame_complete (cmd_verb_t verb)
             return; // no acknowledgement, so the app sends it again
         }
     }
+    if (verb == CMD_FW) return; // answered by bucket_fw itself ("$fw ...^"), not by echoing up to 1 KB back
 
     send_ack(rx, rx_len);
 }
@@ -390,6 +393,11 @@ static void relay_task (void *argument)
     {
         frame[xMessageBufferReceive(relay_frames, frame, CMD_MAX, portMAX_DELAY)] = '\0';
 
+        if (frame[0] == 'f' && frame[1] == 'w' && (frame[2] == ' ' || frame[2] == '\0'))
+        {
+            bucket_fw_command(frame); // the card is written here: this task's stack has room for FatFs
+            continue;
+        }
         if (relay_frame(frame)) stat_relayed++;
         else                    stat_relay_failed++;
     }

@@ -173,7 +173,7 @@
  *  channels or BOOT_MASTER_TIMEOUT_MS passes (then solo mode: channels 01-04, and NO MASTER in red along
  *  the bottom of the channel screens; the link keeps listening for a master that starts later). The
  *  picture stays up at least BOOT_LOGO_MIN_MS, however quickly the master answers. */
-#define FIRMWARE_VERSION        "v1.07" // in small text in the bottom-right corner of the start-up picture
+#define FIRMWARE_VERSION        "v1.09" // in small text in the bottom-right corner of the start-up picture
 #define BOOT_FADE_IN_MS         500U
 #define BOOT_FADE_OUT_MS        200U
 #define BOOT_LOGO_MIN_MS        2000U   // from when the picture starts fading in

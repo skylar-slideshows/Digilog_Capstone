@@ -41,6 +41,7 @@
 #include "projdefs.h"
 #include "stm32g474xx.h"
 #include "FreeRTOS_apps/master_link.h"
+#include "fw_update.h"
 #include "FreeRTOS_apps/boot_screen.h"
 #include "FreeRTOS_apps/led_handler.h"
 #include "FreeRTOS_apps/i2c_scheduler.h"
@@ -167,9 +168,8 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
-  
-
+  // before anything else: start the flash bank with the newest firmware (fw_update.h); may restart into it
+  fw_update_boot_select();
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -234,6 +234,7 @@ int main(void)
     printf("\r\n\n\n\n\n\n\n\n\n*******************************************************\r\n");
     printf("Initializing Bucket Controller...\r\n    Build %s %s \r\n\nBEGIN debug log:\r\n", __DATE__, __TIME__);
     printf("*******************************************************\r\n");
+    fw_update_print_boot(); // the version, which flash bank, and what the other bank holds
 
     i2c_probeall();
   }

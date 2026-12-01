@@ -22,6 +22,7 @@
 #include "stm32g4xx_it.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "fw_update.h"
 
 
 
@@ -78,7 +79,9 @@ extern TIM_HandleTypeDef htim7;
 void NMI_Handler(void)
 {
   /* USER CODE BEGIN NonMaskableInt_IRQn 0 */
-
+  // a half-written flash doubleword (a power cut during an update) read while checking the firmware banks:
+  // fw_update.c treats that image as unusable, so this isn't a fault. Anything else stops here as before.
+  if (fw_update_nmi()) return;
   /* USER CODE END NonMaskableInt_IRQn 0 */
   /* USER CODE BEGIN NonMaskableInt_IRQn 1 */
    while (1)

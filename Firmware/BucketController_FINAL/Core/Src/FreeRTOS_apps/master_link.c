@@ -11,6 +11,7 @@
 #include "FreeRTOS_apps/cmd_exec.h"
 #include "control_integration/control_interface.h"
 #include "control_report.h"
+#include "fw_update.h"
 #include "console_state_bucket.h"
 #include "hardware_drivers/i2c_driver.h"
 #include "CONFIG.h"
@@ -58,6 +59,9 @@ static volatile uint8_t s_unacked;             // the live packet hasn't been ac
 static char s_frame[FRAME_MAX + 1];
 static uint16_t s_frame_len;
 static bool s_in_frame;
+static uint8_t s_bin[FW_FRAME_BYTES]; // a firmware data frame (fw_update.h): one whole window, binary
+static uint8_t s_bin_len;             // > 0 while one is coming in
+_Static_assert(FW_FRAME_BYTES == LINK_XCHG_BYTES, "a firmware frame is exactly one window");
 
 static volatile uint32_t s_windows;
 static uint32_t s_storm_cycles;          // CS_STORM_US in processor cycles
@@ -245,6 +249,22 @@ static void publish (uint8_t spare)
 static void feed (char c)
 {
     s_bytes++;
+    if (s_bin_len > 0U) // inside a firmware data frame: exactly FW_FRAME_BYTES, whatever the bytes are
+    {
+        s_bin[s_bin_len++] = (uint8_t)c;
+        if (s_bin_len == FW_FRAME_BYTES)
+        {
+            s_bin_len = 0;
+            fw_update_frame(s_bin); // checks its own CRC-16
+        }
+        return;
+    }
+    if ((uint8_t)c == FW_FRAME_MARK && !s_in_frame) // never the first byte of a text window ('%' or 0xFF)
+    {
+        s_bin[0] = (uint8_t)c;
+        s_bin_len = 1;
+        return;
+    }
     if (c == '%' && !s_in_frame)
     {
         s_in_frame = true;
@@ -348,8 +368,28 @@ static void compose (uint8_t *packet, uint8_t seq, const char *reports, uint16_t
  */
 static void send_next (void)
 {
-    if (s_unacked != 0U) return; // still sending the last one until the master acknowledges it
     const uint8_t spare = (uint8_t)(s_live ^ 1U);
+    if (fw_update_active()) // a firmware update: every reply is its status, "$0:fw R 1A2B8#xx^" (reports wait)
+    {
+        static char shown[24];
+        char status[24];
+        const int n = fw_update_status(status, sizeof(status));
+        if (n > 0 && (s_live_idle != 2 || strcmp(status, shown) != 0))
+        {
+            compose(s_tx[spare], 0, status, (uint16_t)n);
+            memcpy(shown, status, sizeof(shown));
+            s_live_idle = 2;
+            publish(spare);
+        }
+        return;
+    }
+    if (s_unacked != 0U && s_live_idle != 2) return; // still sending the last one until the master acknowledges it
+    if (s_live_idle == 2)                             // an update was abandoned: whatever report it cut off is lost,
+    {                                                 // so everything is reported again
+        s_unacked = 0;
+        s_live_idle = -1;
+        report_dump();
+    }
 
     if (console_state_from_master() && report_pending())
     {
@@ -369,8 +409,9 @@ static void send_next (void)
     const int8_t idle = console_state_from_master() ? 0 : 1;
     if (s_live_idle != idle)
     {
-        char hello[16];
-        const int n = idle ? snprintf(hello, sizeof(hello), "hi %08lX", (unsigned long)i2c_chip_mask()) : 0;
+        char hello[40]; // "hi <chips> <version> <build stamp>": the master shows the version, the stamp says which build
+        const int n = idle ? snprintf(hello, sizeof(hello), "hi %08lX %s %08lX", (unsigned long)i2c_chip_mask(), FIRMWARE_VERSION,
+                                      (unsigned long)fw_update_stamp()) : 0;
         compose(s_tx[spare], 0, hello, (uint16_t)(n > 0 ? n : 0));
         s_live_idle = idle;
         publish(spare);
@@ -420,6 +461,7 @@ static void link_task (void *argument)
             last_scan = xTaskGetTickCount();
             scan_panel();
         }
+        fw_update_poll(console_state_from_master()); // updates, trials (confirmed once the master answers), copies
         send_next();
         osDelay(1);
     }

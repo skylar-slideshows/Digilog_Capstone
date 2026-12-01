@@ -12,6 +12,7 @@
 #include "control_integration/control_interface.h"
 #include "control_report.h"
 #include "console_state_bucket.h"
+#include "fw_update.h"
 #include "CONFIG.h"
 #include "FreeRTOS.h"
 #include "semphr.h"
@@ -190,6 +191,15 @@ bool cmd_exec (const char *frame)
         if (ok) console_state_set_link_flags((uint8_t)flags);
     }
     else if (is_verb(p, "chnm")) ok = do_chnm(p + 4);
+    else if (is_verb(p, "fwb")) // a firmware update begins: "fwb <size> <crc32>", decimal (fw_update.h)
+    {
+        uint32_t size, crc;
+        const char *q = p + 3;
+        ok = read_number(&q, 0xFFFFFFFFUL, &size) && read_number(&q, 0xFFFFFFFFUL, &crc);
+        if (ok) (void)fw_update_begin(size, crc); // how it went is in the replies ("fw E", "fw F <why>")
+    }
+    else if (is_verb(p, "fwe")) { fw_update_end(); ok = true; }   // that was all of it: check it, then restart
+    else if (is_verb(p, "fwx")) { fw_update_abort(); ok = true; } // abandon it
     else if (is_verb(p, "mf")) // the master fader (P), in every window
     {
         uint32_t value;

@@ -16,6 +16,7 @@
 #include "mix/master_fader.h"
 #include "control_integration/control_interface.h"
 #include "FreeRTOS_apps/alerts.h"
+#include "FreeRTOS_apps/bucket_fw.h"
 #include "CONFIG.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -68,6 +69,8 @@ typedef enum
     MODE_CONFIRM_DELETE,
     MODE_CONFIRM_FORMAT,
     MODE_MASTER,          // MASTER soft key on: the knob sets the master fader
+    MODE_CONFIRM_UPDATE,  // UPDATE pressed: the bucket firmware on the card, and which buckets it would update
+    MODE_UPDATING,        // the buckets being updated, one at a time (FreeRTOS_apps/bucket_fw.h)
 } ui_mode_t;
 
 static struct
@@ -94,6 +97,14 @@ static struct
     int32_t mf_shown_p;     // -1: not drawn yet
     int8_t mf_shown_look;   // 0 normal, 1 the knob sets it, plus 2 while flashing red
     uint32_t at_max_shown;  // channels at their maximum, as last printed
+
+    // bucket firmware (FreeRTOS_apps/bucket_fw.h)
+    bucket_fw_info_t fw;              // the file the UPDATE screen offers
+    uint8_t fw_mask;                  // the buckets it would update
+    char fw_saved[MIX_NAME_MAX + 1];  // the mix saved just before ("" if it couldn't be)
+    uint32_t fw_received_seen;        // files received from the app, as last said
+    TickType_t fw_shown_at, fw_done_at;
+    bool fw_done;                     // the update has finished: the mix goes back once the buckets are there
 
     // an alert (alerts.c) over everything until a button under the screen is pressed
     lv_obj_t *alert_box, *alert_text, *alert_hint;
@@ -241,6 +252,15 @@ static void keys_for_mode (const char *label[SCREEN_BUTTONS], uint8_t *on_mask, 
             if (s.card == MIX_OK) { label[0] = "SAVE NEW"; on = 0x1; }
             else if (s.card == MIX_NOT_FORMATTED) { label[3] = "FORMAT"; on = 0x8; }
             label[2] = "MASTER"; // the knob to the master fader
+            if (s.card == MIX_OK) label[1] = "UPDATE"; // bucket firmware from the card
+            break;
+        case MODE_CONFIRM_UPDATE:
+            label[1] = "UPDATE"; label[3] = "CANCEL";
+            flash = 0x2; on = 0x8;
+            break;
+        case MODE_UPDATING:
+            label[3] = "CANCEL";
+            on = 0x8;
             break;
         case MODE_MASTER:
             label[2] = "MASTER"; label[3] = "0 dB";
@@ -312,7 +332,7 @@ static void print_screen (void)
 {
     static const struct { const char *key, *says; } SAYS[] = {
         {"SAVE NEW", "Save new mix"}, {"LOAD", "Load mix"}, {"DELETE", "Delete"}, {"CANCEL", "Cancel"}, {"FORMAT", "Format SD card"},
-        {"MASTER", "Master fader"}, {"0 dB", "Master fader to 0 dB"},
+        {"MASTER", "Master fader"}, {"0 dB", "Master fader to 0 dB"}, {"UPDATE", "Update bucket firmware"},
     };
     printf("\r\n==== MIXES ====\r\n");
     if (s.card != MIX_OK) printf("  %s\r\n", mix_file_result_text(s.card));
@@ -349,6 +369,8 @@ static void print_screen (void)
     if (s.mode == MODE_BROWSE) printf("Knob: turn to move the [ ], press to choose that mix\r\n");
     else if (s.mode == MODE_CONFIRM_DELETE) printf("Press 2 again to delete it; knob: back\r\n");
     else if (s.mode == MODE_CONFIRM_FORMAT) printf("Press 4 again to format the card (everything on it is lost)\r\n");
+    else if (s.mode == MODE_CONFIRM_UPDATE) printf("Press 2 (UPDATE) again to update them; 4 or the knob: no\r\n");
+    else if (s.mode == MODE_UPDATING) printf("Bucket firmware going over: 4 (CANCEL) stops it (that bucket keeps its old firmware)\r\n");
     else if (s.mode == MODE_MASTER) printf("Knob: master fader, 0.5 dB a click (0.1 dB with CTRL held); press it or 3: back to the mixes\r\n");
     else printf("Knob: turn or press to go back\r\n");
 }
@@ -473,6 +495,162 @@ static void format_card (void)
     message(r == MIX_OK ? "SD card formatted" : mix_file_result_text(r));
 }
 
+/*=============================== BUCKET FIRMWARE ================================*/
+
+/** UPDATE: what's on the card, and which buckets it would update (those answering with an older build) */
+static void fw_offer (void)
+{
+    busy("Checking the bucket firmware on the card...");
+    char t[200];
+    if (!bucket_fw_check(&s.fw))
+    {
+        if (strcmp(s.fw.why, "none") == 0) message("No bucket firmware on the card: send one from the app (Flash Firmware window)");
+        else
+        {
+            snprintf(t, sizeof(t), "%s on the card can't be used (%s): send it again from the app", BUCKET_FW_FILE, s.fw.why);
+            message(t);
+        }
+        return;
+    }
+    uint8_t mask = 0;
+    int n = snprintf(t, sizeof(t), "Bucket firmware %s, built %s %s. Update", s.fw.version, s.fw.date, s.fw.time);
+    for (uint8_t b = 0; b < BUCKET_COUNT; b++)
+    {
+        char v[12];
+        uint32_t stamp = 0;
+        if (bucket_link_status(b) != BUCKET_PRESENT) continue;
+        const bool known = bucket_link_firmware(b, v, &stamp);
+        if (known && stamp >= s.fw.stamp) continue; // already on it (or newer)
+        mask |= (uint8_t)(1U << b);
+        if (n > 0 && n < (int)sizeof(t)) n += snprintf(&t[n], sizeof(t) - (size_t)n, " bucket %u (%s)", (unsigned)(b + 1U), known ? v : "older");
+    }
+    if (mask == 0U)
+    {
+        snprintf(t, sizeof(t), "Every bucket that answers already has %s (built %s %s)", s.fw.version, s.fw.date, s.fw.time);
+        message(t);
+        return;
+    }
+    if (n > 0 && n < (int)sizeof(t)) snprintf(&t[n], sizeof(t) - (size_t)n, "? About 30 s each; the mix is saved first and loaded back after. UPDATE again: start");
+    s.fw_mask = mask;
+    s.mode = MODE_CONFIRM_UPDATE;
+    message(t);
+}
+
+static void fw_begin (void)
+{
+    // the mix first: an updated bucket restarts with its controls at default, and gets the mix back after
+    busy("Saving the mix before the update...");
+    s.fw_saved[0] = '\0';
+    if (s.card != MIX_OK || mix_file_save_new(s.fw_saved) != MIX_OK) s.fw_saved[0] = '\0';
+    reread_list();
+    if (!bucket_fw_start(s.fw_mask))
+    {
+        s.mode = MODE_BROWSE;
+        message("The update couldn't start (the card is busy, or the file changed): try again");
+        return;
+    }
+    s.mode = MODE_UPDATING;
+    s.fw_done = false;
+    s.fw_shown_at = 0;
+}
+
+/** The update's progress as the screen message, without logging it each time (bucket_fw logs every 10%) */
+static void fw_show_progress (TickType_t now)
+{
+    if (s.fw_shown_at != 0U && (TickType_t)(now - s.fw_shown_at) < pdMS_TO_TICKS(300)) return;
+    s.fw_shown_at = now;
+    bucket_fw_progress_t p;
+    bucket_fw_progress(&p);
+    if (p.bucket < 0) return;
+    char t[96];
+    switch (p.phase)
+    {
+        case BUCKET_FW_SEND:
+            snprintf(t, sizeof(t), "Updating bucket %d to %s: %lu%%", p.bucket + 1, s.fw.version,
+                     (unsigned long)(p.size ? (uint64_t)p.sent * 100U / p.size : 0U));
+            break;
+        case BUCKET_FW_ERASE:   snprintf(t, sizeof(t), "Updating bucket %d to %s: making room", p.bucket + 1, s.fw.version); break;
+        case BUCKET_FW_END:     snprintf(t, sizeof(t), "Updating bucket %d to %s: it's checking it", p.bucket + 1, s.fw.version); break;
+        case BUCKET_FW_RESTART: snprintf(t, sizeof(t), "Updating bucket %d to %s: restarting", p.bucket + 1, s.fw.version); break;
+        default:                snprintf(t, sizeof(t), "Updating bucket %d to %s: starting", p.bucket + 1, s.fw.version); break;
+    }
+    lv_label_set_text(s.msg, t);
+    s.msg_until = now + pdMS_TO_TICKS(MSG_MS);
+}
+
+/** A bucket's (or the master's) reason for not updating, in words */
+static const char *fw_why_text (const char *why)
+{
+    static const struct { const char *code, *text; } WHY[] = {
+        {"old", "it already runs this build or a newer one"},
+        {"settle", "it's still settling its last update into place (try again in a minute)"},
+        {"crc", "the image arrived damaged"},
+        {"bank", "its flash bank check failed"},
+        {"dbank", "its flash isn't in dual-bank mode"},
+        {"big", "its own firmware is too big for updates (a Debug build?)"},
+        {"size", "the image is the wrong size"},
+        {"erase", "its flash didn't erase"},
+        {"prog", "its flash didn't take the image"},
+        {"image", "the file isn't a bucket image"},
+        {"stalled", "the transfer stopped"},
+        {"no start", "it didn't start the update"},
+        {"no answer", "it didn't answer at the end"},
+        {"no restart", "it didn't come back after restarting"},
+        {"old start", "it restarted into its old firmware"},
+        {"restarted", "it restarted in the middle"},
+        {"lost", "it lost the update"},
+        {"not there", "it stopped answering"},
+        {"card", "the SD card couldn't be read"},
+        {"cancelled", "the update was cancelled"},
+    };
+    for (size_t i = 0; i < sizeof(WHY) / sizeof(WHY[0]); i++) if (strcmp(why, WHY[i].code) == 0) return WHY[i].text;
+    return why;
+}
+
+/** Finished: once the updated buckets are back (or 15 s on), the saved mix goes back into them; then say how it went */
+static void fw_finish (TickType_t now)
+{
+    bucket_fw_progress_t p;
+    bucket_fw_progress(&p);
+    if (!s.fw_done)
+    {
+        s.fw_done = true;
+        s.fw_done_at = now;
+        busy("Update done: waiting for the buckets to come back...");
+    }
+    bool back = true;
+    for (uint8_t b = 0; b < BUCKET_COUNT; b++) if (((p.ok >> b) & 1U) && bucket_link_status(b) != BUCKET_PRESENT) back = false;
+    if (!back && (TickType_t)(now - s.fw_done_at) < pdMS_TO_TICKS(15000)) return;
+
+    char t[200];
+    int n = 0;
+    if (p.ok != 0U)
+    {
+        n = snprintf(t, sizeof(t), "Bucket firmware %s now on bucket", s.fw.version);
+        for (uint8_t b = 0; b < BUCKET_COUNT; b++) if ((p.ok >> b) & 1U) n += snprintf(&t[n], sizeof(t) - (size_t)n, " %u", (unsigned)(b + 1U));
+        n += snprintf(&t[n], sizeof(t) - (size_t)n, ".");
+    }
+    else n = snprintf(t, sizeof(t), "No bucket was updated.");
+    if (s.fw_saved[0] != '\0' && p.ok != 0U)
+    {
+        mix_load_report_t rep;
+        char shown[MIX_NAME_MAX + 1];
+        display_name(s.fw_saved, shown, sizeof(shown));
+        const mix_result_t r = mix_file_load(s.fw_saved, &rep);
+        if (n > 0 && n < (int)sizeof(t))
+            snprintf(&t[n], sizeof(t) - (size_t)n, r == MIX_OK ? " The mix (%s) is back in it." : " The mix (%s) couldn't be loaded back: load it yourself.", shown);
+    }
+    message(t);
+    for (uint8_t b = 0; b < BUCKET_COUNT; b++)
+    {
+        if (((p.failed >> b) & 1U) == 0U) continue;
+        alert_post("Bucket %u wasn't updated: %s. It keeps the firmware it has; try again, or flash it with ST-Link.",
+                   (unsigned)(b + 1U), fw_why_text(p.why[b]));
+    }
+    s.mode = MODE_BROWSE;
+    reread_list();
+}
+
 static void press (uint8_t key)
 {
     switch (s.mode)
@@ -484,6 +662,7 @@ static void press (uint8_t key)
                 message("The knob now sets the master fader (CTRL held: finer steps)");
             }
             else if (key == 0U && s.card == MIX_OK) save_new();
+            else if (key == 1U && s.card == MIX_OK) fw_offer();
             else if (key == 3U && s.card == MIX_NOT_FORMATTED)
             {
                 s.mode = MODE_CONFIRM_FORMAT;
@@ -510,6 +689,17 @@ static void press (uint8_t key)
             if (key == 3U) format_card();
             else message("");
             s.mode = MODE_BROWSE;
+            break;
+        case MODE_CONFIRM_UPDATE:
+            if (key == 1U) fw_begin();
+            else { s.mode = MODE_BROWSE; message(""); }
+            break;
+        case MODE_UPDATING:
+            if (key == 3U)
+            {
+                bucket_fw_cancel();
+                message("Update stopped: the bucket it was on keeps its old firmware");
+            }
             break;
         case MODE_MASTER:
             if (key == 2U) { s.mode = MODE_BROWSE; message(""); }
@@ -724,9 +914,32 @@ void ui_mixes_update (void)
         changed = true;
     }
 
+    // bucket firmware: the update's pace (the ring off the card, time limits, the next bucket), files arriving
+    bucket_fw_service();
+    {
+        bucket_fw_info_t got;
+        const uint32_t received = bucket_fw_received(&got);
+        if (received != s.fw_received_seen)
+        {
+            s.fw_received_seen = received;
+            char t[120];
+            snprintf(t, sizeof(t), "Bucket firmware %s (built %s %s) arrived from the app: press UPDATE to install it", got.version, got.date, got.time);
+            message(t);
+            changed = true;
+        }
+    }
+    if (s.mode == MODE_UPDATING)
+    {
+        bucket_fw_progress_t p;
+        bucket_fw_progress(&p);
+        if (p.finished) { fw_finish(now); changed = s.mode != MODE_UPDATING; }
+        else fw_show_progress(now);
+    }
+
     // the knob and the buttons
     screen_input_t in;
     control_take_screen_input(&in);
+    if (s.mode == MODE_UPDATING) { in.turns = 0; in.knob_presses = 0; } // only CANCEL does anything meanwhile
 
     // an alert waits over everything until a button under the screen is pressed; the knob does nothing meanwhile
     {

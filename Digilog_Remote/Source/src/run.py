@@ -48,6 +48,7 @@ def handle_incoming_command(command_text: str):
 def main():
     # Instantiate the STM32 USART serial communicator
     stm32 = STM32Serial()
+    app_state.bucket_firmware_upload = stm32.upload_bucket_firmware  # the Flash Firmware window's bucket section
     rx_buffer = [""]
 
     # Switch ("sw") sends are queued and worked off one at a time by a single background thread,

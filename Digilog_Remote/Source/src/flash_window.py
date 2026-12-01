@@ -226,6 +226,109 @@ def fallback_bin_file_selected_callback(sender, app_data):
         app_state.save_user_settings()
 
 
+# ---- Buckets: their firmware goes to the console over USB, which keeps it on its SD card; UPDATE on the
+# console's screen then installs it on the buckets over the bucket link (the master can't do this for itself:
+# it's flashed with ST-Link, above).
+_bucket_cancel = None
+
+
+def _bucket_set_status(text, color=None):
+    if dpg.does_item_exist("bucket_fw_status_text"):
+        dpg.set_value("bucket_fw_status_text", text)
+        dpg.configure_item("bucket_fw_status_text", color=color or (255, 255, 255, 255))
+
+
+def _bucket_show_file_info(path):
+    if not dpg.does_item_exist("bucket_fw_info_text"):
+        return
+    if not path:
+        dpg.set_value("bucket_fw_info_text", "")
+        return
+    try:
+        from stm32_serial import STM32Serial
+        with open(path, "rb") as f:
+            data = f.read()
+        info, problem = STM32Serial.bucket_firmware_info(data)
+    except OSError as e:
+        info, problem = None, f"Couldn't read it: {e}"
+    if info is None:
+        dpg.set_value("bucket_fw_info_text", problem)
+        dpg.configure_item("bucket_fw_info_text", color=_ERROR_COLOR)
+    else:
+        dpg.set_value("bucket_fw_info_text", f"{info[0]}, built {info[1]} {info[2]}, {len(data):,} bytes")
+        dpg.configure_item("bucket_fw_info_text", color=(255, 255, 255, 255))
+
+
+def browse_bucket_fw_callback(sender=None, app_data=None):
+    current = (dpg.get_value("bucket_fw_path_input") or "").strip()
+    initial_dir = Path(current).parent if current else None
+    if sys.platform == "win32":
+        selected = _open_native_file_dialog(initial_dir, title="Choose the Bucket's Firmware (.bin)",
+                                            filetypes=[("Binary Files", "*.bin"), ("All Files", "*.*")])
+        if selected:
+            dpg.set_value("bucket_fw_path_input", selected)
+            app_state.save_user_settings()
+            _bucket_show_file_info(selected)
+        return
+    if initial_dir:
+        dpg.configure_item("bucket_fw_file_dialog", default_path=str(initial_dir))
+    dpg.show_item("bucket_fw_file_dialog")
+
+
+def bucket_fw_file_selected_callback(sender, app_data):
+    selected = app_data.get("file_path_name", "") if isinstance(app_data, dict) else ""
+    if selected:
+        dpg.set_value("bucket_fw_path_input", selected)
+        app_state.save_user_settings()
+        _bucket_show_file_info(selected)
+
+
+def _run_bucket_upload(path):
+    global _bucket_cancel
+    cancel = threading.Event()
+    _bucket_cancel = cancel
+    def progress(fraction):
+        if dpg.does_item_exist("bucket_fw_progress"):
+            dpg.set_value("bucket_fw_progress", fraction)
+            dpg.configure_item("bucket_fw_progress", overlay=f"{int(fraction * 100)}%")
+    try:
+        ok, msg = app_state.bucket_firmware_upload(path, progress=progress, cancel=cancel)
+    except Exception as e:  # nothing may leave the button disabled
+        ok, msg = False, f"Error: {e}"
+    finally:
+        _bucket_cancel = None
+        if dpg.does_item_exist("bucket_fw_send_button"):
+            dpg.configure_item("bucket_fw_send_button", enabled=True, label="Send to console")
+        if dpg.does_item_exist("bucket_fw_cancel_button"):
+            dpg.configure_item("bucket_fw_cancel_button", show=False)
+    _bucket_set_status(msg, _SUCCESS_COLOR if ok else _ERROR_COLOR)
+
+
+def send_bucket_fw_callback(sender=None, app_data=None):
+    path = (dpg.get_value("bucket_fw_path_input") or "").strip()
+    if not path:
+        _bucket_set_status("Choose the bucket's .bin first (its build folder: BucketController.bin).", _ERROR_COLOR)
+        return
+    if not app_state.stm32_connected:
+        _bucket_set_status("Connect to the console first.", _ERROR_COLOR)
+        return
+    if app_state.bucket_firmware_upload is None:
+        _bucket_set_status("Not available.", _ERROR_COLOR)
+        return
+    app_state.save_user_settings()
+    dpg.configure_item("bucket_fw_send_button", enabled=False, label="Sending...")
+    dpg.configure_item("bucket_fw_cancel_button", show=True)
+    dpg.set_value("bucket_fw_progress", 0.0)
+    dpg.configure_item("bucket_fw_progress", overlay="0%")
+    _bucket_set_status("Sending to the console...")
+    threading.Thread(target=_run_bucket_upload, args=(path,), daemon=True).start()
+
+
+def cancel_bucket_fw_callback(sender=None, app_data=None):
+    if _bucket_cancel is not None:
+        _bucket_cancel.set()
+
+
 def toggle_window_action(sender=None, app_data=None):
     if isinstance(app_data, bool):
         should_show = app_data
@@ -256,7 +359,12 @@ def build(on_close):
         dpg.add_file_extension(".bin", tag="fallback_bin_file_dialog_bin")
         dpg.add_file_extension(".*", tag="fallback_bin_file_dialog_all")
 
-    with dpg.window(tag=WINDOW_TAG, label="Flash Firmware", width=440, height=250, pos=[480, 590], show=False, on_close=on_close):
+    with dpg.file_dialog(tag="bucket_fw_file_dialog", directory_selector=False, show=False,
+                          callback=bucket_fw_file_selected_callback, modal=True, width=700, height=400):
+        dpg.add_file_extension(".bin", tag="bucket_fw_file_dialog_bin")
+        dpg.add_file_extension(".*", tag="bucket_fw_file_dialog_all")
+
+    with dpg.window(tag=WINDOW_TAG, label="Flash Firmware", width=440, height=440, pos=[480, 470], show=False, on_close=on_close):
         dpg.add_input_text(label="Programmer CLI", default_value=_saved_or_default("programmer_path", DEFAULT_PROGRAMMER_PATH),
                             tag="programmer_path_input", width=250)
         with dpg.group(horizontal=True):
@@ -273,11 +381,26 @@ def build(on_close):
             dpg.add_button(label="Browse...", callback=browse_fallback_bin_callback)
         dpg.add_input_text(label="Drive Name", default_value=_saved_or_default("fallback_volume", DEFAULT_FALLBACK_VOLUME),
                             tag="fallback_volume_input", width=150)
+        dpg.add_separator()
+        dpg.add_text("Buckets: send their firmware (.bin) to the console over USB")
+        with dpg.group(horizontal=True):
+            dpg.add_input_text(tag="bucket_fw_path_input", default_value=_saved_or_default("bucket_fw_path", ""),
+                                width=300, readonly=True)
+            dpg.add_button(label="Browse...", callback=browse_bucket_fw_callback)
+        dpg.add_text("", tag="bucket_fw_info_text", wrap=420)
+        with dpg.group(horizontal=True):
+            dpg.add_button(label="Send to console", tag="bucket_fw_send_button", callback=send_bucket_fw_callback)
+            dpg.add_button(label="Cancel", tag="bucket_fw_cancel_button", callback=cancel_bucket_fw_callback, show=False)
+        dpg.add_progress_bar(tag="bucket_fw_progress", default_value=0.0, width=-1)
+        dpg.add_text("Then press UPDATE on the console's screen to install it on the buckets.",
+                     tag="bucket_fw_status_text", wrap=420)
 
     dpg.bind_item_handler_registry("programmer_path_input", "flash_field_focus_handler")
     dpg.bind_item_handler_registry("fallback_volume_input", "flash_field_focus_handler")
     dpg.bind_item_theme("firmware_file_dialog", "global_theme")
     dpg.bind_item_theme("fallback_bin_file_dialog", "global_theme")
+    dpg.bind_item_theme("bucket_fw_file_dialog", "global_theme")
+    _bucket_show_file_info(_saved_or_default("bucket_fw_path", ""))
     _refresh_connection_status()
 
 

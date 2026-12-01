@@ -78,6 +78,8 @@ add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
           $<TARGET_FILE_DIR:${CMAKE_PROJECT_NAME}>/${CMAKE_PROJECT_NAME}.bin
   COMMAND ${CMAKE_SIZE} --format=berkeley
       $<TARGET_FILE:${CMAKE_PROJECT_NAME}>
+  COMMAND ${CMAKE_COMMAND} -DBIN=$<TARGET_FILE_DIR:${CMAKE_PROJECT_NAME}>/${CMAKE_PROJECT_NAME}.bin -DLIMIT=260096
+          -P ${CMAKE_SOURCE_DIR}/cmake/fw_bank_check.cmake  # 254 KB: fw_update.h FW_IMAGE_MAX
   COMMENT "Generating .bin")
 
 find_package(Doxygen QUIET)
@@ -108,6 +110,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/hardware_drivers/driver_st7789.c
     Core/Src/control_voltage.c
     Core/Src/cv_mapping.c
+    Core/Src/fw_update.c
     Core/Src/hardware_drivers/routing_switches.c
     Core/Src/control_integration/control_interface.c
     Core/Src/control_integration/button_control.c

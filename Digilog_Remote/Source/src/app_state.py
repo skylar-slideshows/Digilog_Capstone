@@ -22,6 +22,8 @@ from config import (
 on_connect_handler = None
 on_knob_change_handler = None
 on_button_change_handler = None
+# run.py: sends a bucket firmware .bin to the console (STM32Serial.upload_bucket_firmware)
+bucket_firmware_upload = None
 on_channel_name_change_handler = None
 on_state_loaded_handler = None
 on_sync_to_console_handler = None
@@ -560,6 +562,7 @@ def _collect_current_settings():
     firmware_path = dpg.get_value("firmware_path_input") if dpg.does_item_exist("firmware_path_input") else USER_SETTINGS.get("firmware_path", "")
     fallback_bin_path = dpg.get_value("fallback_bin_path_input") if dpg.does_item_exist("fallback_bin_path_input") else USER_SETTINGS.get("fallback_bin_path", "")
     fallback_volume = dpg.get_value("fallback_volume_input") if dpg.does_item_exist("fallback_volume_input") else USER_SETTINGS.get("fallback_volume", "")
+    bucket_fw_path = dpg.get_value("bucket_fw_path_input") if dpg.does_item_exist("bucket_fw_path_input") else USER_SETTINGS.get("bucket_fw_path", "")
     return {
         "light_theme": toggle_values.get("light_theme", False),
         "num_inserts": num_inserts,
@@ -572,6 +575,7 @@ def _collect_current_settings():
         "firmware_path": firmware_path,
         "fallback_bin_path": fallback_bin_path,
         "fallback_volume": fallback_volume,
+        "bucket_fw_path": bucket_fw_path,
     }
 
 

@@ -9,6 +9,7 @@
 
 #include "FreeRTOS_apps/bucket_link.h"
 #include "mix/master_fader.h"
+#include "FreeRTOS_apps/bucket_fw.h"
 #include "hardware_drivers/bucket_spi.h"
 #include "mix/mix_state.h"
 #include "mix/automation.h"
@@ -53,6 +54,8 @@ typedef struct
     uint16_t mf_sent;
     TickType_t mf_at;
     volatile uint8_t at_max;   // "mx": bit per local channel asking its output VCAs for more than they give
+    char version[12];          // its firmware, from its hello ("" from buckets before v1.08)
+    uint32_t stamp;            // ...and that firmware's build stamp (bucket_fw.h)
     bucket_link_stats_t stats;
 } link_t;
 
@@ -238,9 +241,26 @@ static bool take_packet (uint8_t bucket, const uint8_t *rx, uint16_t len, TickTy
             l->mf_known = false;                                   // and the master fader
             l->at_max = 0;                                         // it reports that again when it's so
             l->status = BUCKET_CONNECTING;
-            // "hi XXXXXXXX": which of its 32 I2C chips answered at its start-up (older buckets send just "hi")
-            if (hash - body == 11 && body[2] == ' ')
+            // "hi XXXXXXXX [version stamp]": which of its 32 I2C chips answered at its start-up (older buckets
+            // send just "hi"), then from v1.08 its firmware version and build stamp
+            l->version[0] = '\0';
+            l->stamp = 0;
+            if (hash - body >= 11 && body[2] == ' ' && (hash - body == 11 || body[11] == ' '))
             {
+                if (hash - body > 12) // " v1.08 1A2B3C4D"
+                {
+                    const char *v = body + 12, *sp = memchr(v, ' ', (size_t)(hash - v));
+                    if (sp != NULL && sp - v < (int)sizeof(l->version) && hash - (sp + 1) == 8)
+                    {
+                        memcpy(l->version, v, (size_t)(sp - v));
+                        l->version[sp - v] = '\0';
+                        for (const char *h = sp + 1; h < hash; h++)
+                        {
+                            const int d = hex_digit(*h);
+                            l->stamp = (l->stamp << 4) | (uint32_t)(d < 0 ? 0 : d);
+                        }
+                    }
+                }
                 uint32_t chips = 0;
                 bool ok = true;
                 for (uint8_t i = 3; i < 11 && ok; i++)
@@ -251,10 +271,12 @@ static bool take_packet (uint8_t bucket, const uint8_t *rx, uint16_t len, TickTy
                 }
                 if (ok) chips_reported(bucket, chips);
             }
+            bucket_fw_hello(bucket, l->stamp); // an update waiting for it to restart into new firmware
         }
         else
         {
             l->status = BUCKET_PRESENT; // keep-alive: there, nothing to report
+            if (hash - body >= 4 && strncmp(body, "fw ", 3) == 0) bucket_fw_reply(bucket, body, hash); // an update's status
         }
         return true;
     }
@@ -297,6 +319,9 @@ static void build_window (uint8_t bucket, uint8_t *tx)
 
     // acknowledgement first: the last report packet taken from this bucket
     put(tx, &n, cmd, (uint16_t)snprintf(cmd, sizeof(cmd), "%%ack %u%%", (unsigned)l->last_seq));
+
+    // a firmware update (bucket_fw.c): a whole window of the image, or its command
+    if (bucket_fw_window(bucket, tx, &n, BUCKET_XCHG_BYTES)) return;
 
     // the flags, every window (they lapse on the bucket without them): bit 0 CTRL held, bit 1 a channel on
     // another bucket is soloed
@@ -410,6 +435,12 @@ static void check_answering (uint8_t bucket, TickType_t now)
 {
     link_t *l = &s_link[bucket];
     const bool answering = l->status == BUCKET_PRESENT || l->status == BUCKET_CONNECTING;
+    if (!answering && bucket_fw_expected_quiet(bucket)) // restarting into new firmware: not a fault
+    {
+        l->ping_retry = false;
+        l->ping_at = now + pdMS_TO_TICKS(BUCKET_PING_MS);
+        return;
+    }
     if (answering)
     {
         if (!l->connected_once)
@@ -519,6 +550,15 @@ bool bucket_link_listening (uint8_t bucket)
     if (bucket >= BUCKET_COUNT) return false;
     const bucket_status_t st = s_link[bucket].status;
     return st == BUCKET_PRESENT || st == BUCKET_CONNECTING || st == BUCKET_LOST;
+}
+
+bool bucket_link_firmware (uint8_t bucket, char version[12], uint32_t *stamp)
+{
+    if (bucket >= BUCKET_COUNT) return false;
+    const link_t *l = &s_link[bucket];
+    if (version != NULL) memcpy(version, l->version, 12);
+    if (stamp != NULL) *stamp = l->stamp;
+    return l->version[0] != '\0';
 }
 
 uint32_t bucket_link_at_max (void)

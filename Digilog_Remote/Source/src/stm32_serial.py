@@ -2,6 +2,8 @@ import sys
 import time
 import re
 import threading
+import base64
+import zlib
 from typing import Callable, Optional, List
 import serial
 import serial.tools.list_ports
@@ -10,6 +12,12 @@ from config import debug_no_serial_timeout, console_usb_vid, console_usb_pid, co
 
 # Matches an ack reply from the STM32: "$ack <original command text>^"
 _ACK_PATTERN = re.compile(r"\$ack (.*?)\^")
+# Replies to the bucket-firmware upload: "$fw ok 0^", "$fw ack <next>^", "$fw done ...^", "$fw err <why>^"
+_FW_PATTERN = re.compile(r"\$fw (.*?)\^")
+# What a bucket firmware image looks like (the buckets' fw_update.h)
+BUCKET_FW_MAGIC = b"DGLG-BKT-FW-INFO"
+BUCKET_FW_MAX = 254 * 1024      # a flash bank less its last page
+BUCKET_FW_CHUNK = 512           # bytes per "fw d" command (base64: about 700 characters)
 
 # Everything the console sends is framed "$<command>^", with no newline. A '$' inside an
 # unfinished frame starts a new one, so a frame cut short by a lost byte can't swallow the next.
@@ -50,6 +58,11 @@ class STM32Serial:
         self._ack_lock = threading.Lock()
         self._ack_event = threading.Event()
         self._last_ack_message: Optional[str] = None
+        # "$fw ...^" replies (the bucket-firmware upload), scanned out the same way
+        self._fw_rx_buffer = ""
+        self._fw_lock = threading.Lock()
+        self._fw_event = threading.Event()
+        self._fw_replies: List[str] = []
 
         # Callbacks for asynchronous serial events
         self.on_receive: Optional[Callable[[bytes], None]] = None
@@ -309,6 +322,104 @@ class STM32Serial:
             elif len(self._ack_rx_buffer) > 2048:
                 self._ack_rx_buffer = self._ack_rx_buffer[-2048:]
 
+    def _process_fw_data(self, text: str):
+        """Scan newly received text for "$fw ...^" replies (the bucket-firmware upload)."""
+        with self._fw_lock:
+            self._fw_rx_buffer += text
+            last_end = 0
+            for match in _FW_PATTERN.finditer(self._fw_rx_buffer):
+                self._fw_replies.append(match.group(1).strip())
+                last_end = match.end()
+                self._fw_event.set()
+            if last_end:
+                self._fw_rx_buffer = self._fw_rx_buffer[last_end:]
+            elif len(self._fw_rx_buffer) > 4096:
+                self._fw_rx_buffer = self._fw_rx_buffer[-4096:]
+
+    def _fw_request(self, command: str, accept, timeout: float, tries: int = 3):
+        """Send a "fw ..." command and wait for a reply that accept() takes (a reply starting "err"
+        always ends it). Returns the reply, or None if none came after every try."""
+        for _ in range(tries):
+            with self._fw_lock:
+                self._fw_replies.clear()
+                self._fw_event.clear()
+            ok, msg, _ = self.send(command)
+            if not ok:
+                return "err " + msg
+            deadline = time.monotonic() + timeout
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not self._fw_event.wait(remaining):
+                    break
+                with self._fw_lock:
+                    replies, self._fw_replies = self._fw_replies, []
+                    self._fw_event.clear()
+                for reply in replies:
+                    if reply.startswith("err") or accept(reply):
+                        return reply
+        return None
+
+    @staticmethod
+    def bucket_firmware_info(data: bytes):
+        """What a bucket image says about itself: (version, date, time), or an error text."""
+        if len(data) < 1024 or len(data) > BUCKET_FW_MAX:
+            return None, f"{len(data)} bytes: a bucket image is 1 KB to {BUCKET_FW_MAX // 1024} KB (a Debug build may be too big; Release fits)"
+        at = data.find(BUCKET_FW_MAGIC)
+        while at >= 0 and at % 4:
+            at = data.find(BUCKET_FW_MAGIC, at + 1)
+        if at < 0 or at + 52 > len(data):
+            return None, "not a bucket firmware image (no bucket marker: is it the master's?)"
+        sp = int.from_bytes(data[0:4], "little")
+        pc = int.from_bytes(data[4:8], "little")
+        if not (0x20000000 <= sp <= 0x20020000 and pc & 1 and 0x08000000 <= pc < 0x08000000 + BUCKET_FW_MAX):
+            return None, "not a bucket firmware image (it doesn't start like one)"
+        field = lambda a, b: data[at + a:at + b].split(b"\0")[0].decode("ascii", "replace")
+        return (field(16, 28), field(28, 40), field(40, 52)), None
+
+    def upload_bucket_firmware(self, path: str, progress: Optional[Callable[[float], None]] = None,
+                               cancel: Optional[threading.Event] = None) -> tuple[bool, str]:
+        """Send a bucket firmware image (.bin) to the master, which keeps it on its SD card as BUCKET.BIN;
+        UPDATE on the master's screen then installs it on the buckets. Runs in the caller's thread."""
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError as e:
+            return False, f"Couldn't read the file: {e}"
+        info, problem = self.bucket_firmware_info(data)
+        if info is None:
+            return False, problem
+        size, crc = len(data), zlib.crc32(data) & 0xFFFFFFFF
+        reply = self._fw_request(f"fw open {size} {crc}", lambda r: r.startswith("ok"), timeout=3.0)
+        if reply is None:
+            return False, "The console didn't answer (is it the master, with v1.08 or later?)"
+        if reply.startswith("err"):
+            return False, f"The console said: {reply[4:] or 'error'}"
+        offset = 0
+        while offset < size:
+            if cancel is not None and cancel.is_set():
+                self._fw_request("fw abort", lambda r: r.startswith("ok"), timeout=2.0, tries=1)
+                return False, "Cancelled"
+            chunk = data[offset:offset + BUCKET_FW_CHUNK]
+            encoded = base64.b64encode(chunk).decode("ascii")
+            reply = self._fw_request(f"fw d {offset} {encoded}", lambda r: r.startswith("ack "), timeout=2.0, tries=5)
+            if reply is None:
+                return False, f"The console stopped answering at {offset} of {size} bytes"
+            if reply.startswith("err"):
+                return False, f"The console said: {reply[4:] or 'error'}"
+            try:
+                offset = int(reply.split()[1])  # where it wants the next part from (repeats are harmless)
+            except (IndexError, ValueError):
+                return False, f"Unexpected reply: {reply}"
+            if progress is not None:
+                progress(min(offset / size, 1.0))
+        reply = self._fw_request("fw close", lambda r: r.startswith("done"), timeout=15.0, tries=1)
+        if reply is None:
+            return False, "The console didn't confirm the file"
+        if reply.startswith("err"):
+            return False, f"The console said: {reply[4:] or 'error'}"
+        version, date, time_ = (reply[5:].split("|") + ["", "", ""])[:3]
+        return True, f"{version} (built {date} {time_}) is on the console. Press UPDATE on its screen to install it."
+
     def _listen_loop(self):
         """Background thread worker for reading incoming messages from the STM32.
         read() returns as soon as the first byte arrives (or after the short timeout), so a reply
@@ -327,7 +438,9 @@ class STM32Serial:
             if not data:
                 continue
             try:
-                self._process_ack_data(data.decode("utf-8", errors="replace"))
+                text = data.decode("utf-8", errors="replace")
+                self._process_ack_data(text)
+                self._process_fw_data(text)
                 if self.on_receive:
                     self.on_receive(data)
             except Exception as e:
