@@ -4,6 +4,7 @@
  * if_port.c: the 16-bit 8080 bus to the LT7683 on the G474's FMC. See if_port.h.
  */
 
+#include "CONFIG.h"
 #include "if_port.h"
 #include "main.h"
 #include "FreeRTOS.h"
@@ -29,8 +30,10 @@ void Parallel_Init(void)
     read.DataLatency           = 2;  // (synchronous only)
     read.AccessMode            = FMC_ACCESS_MODE_A;
 
-    FMC_NORSRAM_TimingTypeDef write = read;
-    write.DataSetupTime = 8; // 47 ns
+    FMC_NORSRAM_TimingTypeDef write = read; // pixels: as quick as the LT7683 and the WAIT line allow (CONFIG.h)
+    write.AddressSetupTime      = DISPLAY_FMC_WRITE_ADDSET;
+    write.DataSetupTime         = DISPLAY_FMC_WRITE_DATAST;
+    write.BusTurnAroundDuration = DISPLAY_FMC_WRITE_BUSTURN;
 
     hsram1.Init.ExtendedMode     = FMC_EXTENDED_MODE_ENABLE; // separate read and write timings
     hsram1.Init.AsynchronousWait = FMC_ASYNCHRONOUS_WAIT_ENABLE;

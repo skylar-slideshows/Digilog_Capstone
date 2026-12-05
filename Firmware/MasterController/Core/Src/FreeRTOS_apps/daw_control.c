@@ -56,6 +56,8 @@ extern UART_HandleTypeDef LOG_UART_HANDLE;
 #define MCU_RECORD      0x5F
 #define MCU_LED_SMPTE   0x71
 #define MCU_LED_BEATS   0x72
+#define MCU_SMPTE_BEATS 0x35 // the SMPTE/BEATS button: the console presses it to get SMPTE (automation needs it)
+#define SMPTE_PRESS_GAP_MS 2000U
 
 // velocities
 #define MCU_PRESS       0x7F
@@ -95,6 +97,9 @@ static const daw_key_t KEYS[DAW_BUTTON_COUNT] = {
 
 // what the DAW has said so far (only daw_task touches these)
 static led_t led_play, led_stop, led_record, led_smpte, led_beats, led_rewind, led_forward;
+static bool s_want_smpte;          // the DAW shows bars and beats: press SMPTE/BEATS (smpte_please)
+static TickType_t s_smpte_pressed; // ...not more than once every SMPTE_PRESS_GAP_MS
+static bool send_note (uint8_t note, uint8_t velocity);
 static char  tc_digits[MCU_TC_DIGITS]; // [0] is the rightmost digit
 static bool  tc_dots[MCU_TC_DIGITS];   // a dot drawn after that digit
 static bool  tc_valid;
@@ -210,7 +215,7 @@ static void set_led (uint8_t note, uint8_t velocity)
     case MCU_STOP:      led_stop   = state; break;
     case MCU_RECORD:    led_record = state; break;
     case MCU_LED_SMPTE: led_smpte  = state; break;
-    case MCU_LED_BEATS: led_beats  = state; break;
+    case MCU_LED_BEATS: led_beats  = state; if (state != LED_OFF) s_want_smpte = true; break;
     case MCU_REWIND:    led_rewind = state; break;
     case MCU_FAST_FWD:  led_forward = state; break;
     default:            break; // not one of ours
@@ -381,6 +386,16 @@ static void process_pending (void)
     const TickType_t arrived = xTaskGetTickCount(); // when this batch came in: what the timecode is stamped with
     uint8_t packet[4];
     while (tud_midi_packet_read(packet)) handle_packet(packet);
+    // bars and beats on the DAW's display: automation records and plays on SMPTE time, so press SMPTE/BEATS
+    if (s_want_smpte && led_beats != LED_OFF && led_smpte == LED_OFF &&
+        (TickType_t)(xTaskGetTickCount() - s_smpte_pressed) >= pdMS_TO_TICKS(SMPTE_PRESS_GAP_MS))
+    {
+        s_want_smpte = false;
+        s_smpte_pressed = xTaskGetTickCount();
+        (void)send_note(MCU_SMPTE_BEATS, 0x7F);
+        (void)send_note(MCU_SMPTE_BEATS, 0x00);
+        printf("\r\nDAW: its time display shows bars and beats: SMPTE/BEATS pressed (automation needs SMPTE)\n");
+    }
 
     daw_timecode_t tc;
     build_timecode(&tc);

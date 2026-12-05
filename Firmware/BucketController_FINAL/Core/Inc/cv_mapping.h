@@ -96,7 +96,7 @@ typedef struct
     bool sends_off;               //!< all sends at their lowest gain (off); levels kept
     uint16_t master_fader;        //!< the master fader (P, a channel fader's law: 0 dB at 44380). Its dB go on the main
                                   //!< output VCAs only, as far as they reach (never to the compressor); 0 takes the mix off
-    bool input_gain_alt;          //!< console channel 02: the input gain also goes out on INPUT_GAIN_ALT_* (control_voltage.c)
+    bool input_gain_alt;          //!< console channel 02 (on channel 1's 0x63 A), and buckets 3-4 (their own): the input gain also goes out on INPUT_GAIN_ALT_* (control_voltage.c)
 } cv_params_t;
 
 /** Remembered between updates */

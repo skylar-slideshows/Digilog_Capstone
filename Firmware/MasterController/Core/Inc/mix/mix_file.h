@@ -17,8 +17,18 @@
   *        and the autosave: "<mix> (autosave).dgl", AUTOSAVE_PERIOD_MS after the last save if the
   *        mix changed, or once AUTOSAVE_AFTER_MOVES moves have been recorded, whichever is first.
   *
+  *        Mixes and versions: every file is one version of a mix. It starts with a 256-byte header,
+  *          {"meta": {"mix": "My Mix", "title": "", "saved": "2026-12-02 00:34:02", "autosave": false},
+  *        padded with spaces, then the mix as before. "mix" says which mix it's a version of; "title" is
+  *        the version's own name ("" for none: shown as "My Mix (2026-12-02 00:34:02)"); a rename rewrites
+  *        only this header. Files from before it (no "meta") count as versions of the mix their file name
+  *        says ("14-05-33 (autosave).dgl": an autosave of "14-05-33") and get the header when renamed.
+  *        Autosave keeps one file per mix (the newest), for the mix last saved or loaded; so does
+  *        automation: when an AUTO REC pass has been written into the mix, the mix is saved into its
+  *        "(automation)" version ("automation": true in the header).
+  *
   *        Long file names are on (FatFs LFN, up to 64 characters). The clock is set by the remote
-  *        app ("time" command); until then it counts from 00-00-00 at power-up.
+  *        app ("time" command); until then it counts from 2000-01-01 at power-up.
   **********************************************************************************
 */
 
@@ -27,9 +37,11 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
-#define MIX_NAME_MAX 40 // file names listed, with ".dgl"
-#define MIX_LIST_MAX 48 // the most mixes listed
+#define MIX_NAME_MAX  40 // a file's name on the card, with ".dgl"
+#define MIX_TITLE_MAX 24 // a mix's name, and a version's own name (typed in the remote app)
+#define MIX_LIST_MAX  48 // the most versions listed (the newest)
 
 typedef enum
 {
@@ -62,11 +74,39 @@ void mix_file_service (void);
 /** Mounts the card if it isn't. Returns its state (MIX_OK when it can be used). */
 mix_result_t mix_file_mount (void);
 
-/** The .dgl files on the card, sorted by name. Returns how many (0 if the card can't be read). */
-uint16_t mix_file_list (char names[][MIX_NAME_MAX + 1], uint16_t max);
+/** One version of a mix: a .dgl file */
+typedef struct
+{
+    char file[MIX_NAME_MAX + 1];   //!< its file on the card
+    char mix[MIX_TITLE_MAX + 1];   //!< the mix it's a version of
+    char title[MIX_TITLE_MAX + 1]; //!< its own name, or "" (then shown as "<mix> (<saved>)")
+    uint32_t saved;                //!< when it was saved: seconds since 2000-01-01
+    bool autosave;
+    bool automation;               //!< saved when an AUTO REC pass was written in ("(automation)")
+} mix_entry_t;
 
-/** Saves the current mix as a new file titled with the time ("14-05-33.dgl"); its name comes back in saved_name */
-mix_result_t mix_file_save_new (char saved_name[MIX_NAME_MAX + 1]);
+/** Every version on the card, the newest first (at most max: the newest). Returns how many. */
+uint16_t mix_file_list (mix_entry_t *list, uint16_t max);
+
+/** Saves the current mix as a new version of mix (a new mix if there's none of that name yet); its file
+ *  comes back in saved_file. Autosave then saves into that mix. */
+mix_result_t mix_file_save_version (const char *mix, char saved_file[MIX_NAME_MAX + 1]);
+
+/** Renames a mix: every version of it */
+mix_result_t mix_file_rename_mix (const char *mix, const char *new_name);
+
+/** Gives one version its own name ("" takes it away) */
+mix_result_t mix_file_rename_version (const char *file, const char *title);
+
+/** The mix autosave saves into: the one last saved or loaded ("" for none yet) */
+void mix_file_current_mix (char out[MIX_TITLE_MAX + 1]);
+
+/** A version's time as text, "2026-12-02 00:34:02" (out: 20 bytes or more) */
+void mix_file_time_text (uint32_t saved, char *out, size_t size);
+
+/** A name typed in the app made safe for the card and the link: printable, no quotes, \ % $ ^ #, trimmed,
+ *  at most MIX_TITLE_MAX characters ("" if nothing is left) */
+void mix_file_clean_name (const char *in, char out[MIX_TITLE_MAX + 1]);
 
 /** Loads a mix: every value into the mix, to the buckets that are connected, and its moves */
 mix_result_t mix_file_load (const char *name, mix_load_report_t *report);

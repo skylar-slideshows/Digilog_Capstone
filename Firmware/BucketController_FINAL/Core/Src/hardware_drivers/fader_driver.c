@@ -296,6 +296,10 @@ static int32_t get_motor_power (const fader_info_t *info, const fader_state_t *s
 
 void update_fader (const fader_info_t *info)
 {
+#if FADER_PIN_TEST
+    (void)info;
+    return; // the pin test has the motor, position and touch pins (fader_pin_test.h)
+#endif
     fader_state_t *state = &(fader_cache[info->channel]);
     if (is_fader_touched(info))
     {

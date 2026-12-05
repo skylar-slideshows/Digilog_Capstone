@@ -66,6 +66,22 @@ file(GLOB_RECURSE LVGL_SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/Middlewares/Thi
 list(FILTER APP_SRC EXCLUDE REGEX "/\\._[^/]*$")
 list(FILTER LVGL_SRC EXCLUDE REGEX "/\\._[^/]*$")
 
+# Size and speed: LVGL and the LT7683 vendor code are built optimised even in Debug builds (the last -O option on
+# the command line wins; nobody steps through them): -Os for size, and -O2 for LVGL's software renderer and the
+# display driver, which handle every pixel and so set how fast the big screen updates.
+set_source_files_properties(${LVGL_SRC} PROPERTIES COMPILE_OPTIONS "-Os")
+set(LVGL_RENDER_SRC ${LVGL_SRC})
+list(FILTER LVGL_RENDER_SRC INCLUDE REGEX "/src/draw/sw/")
+set_source_files_properties(${LVGL_RENDER_SRC} PROPERTIES COMPILE_OPTIONS "-O2")
+set_source_files_properties(
+    ${CMAKE_SOURCE_DIR}/Core/Src/display/LT768.c
+    ${CMAKE_SOURCE_DIR}/Core/Src/display/LT768_Lib.c
+    PROPERTIES COMPILE_OPTIONS "-Os")
+set_source_files_properties(
+    ${CMAKE_SOURCE_DIR}/Core/Src/display/lt7683_display.c
+    ${CMAKE_SOURCE_DIR}/Core/Src/display/if_port.c
+    PROPERTIES COMPILE_OPTIONS "-O2")
+
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE

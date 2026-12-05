@@ -84,7 +84,6 @@ typedef struct
 } bucket_fw_progress_t;
 
 void bucket_fw_progress (bucket_fw_progress_t *out);
-bool bucket_fw_busy (void);
 
 /* The bucket link's task */
 /** Fills or adds to a bucket's window. True: tx is a whole binary frame, to send as it is. */

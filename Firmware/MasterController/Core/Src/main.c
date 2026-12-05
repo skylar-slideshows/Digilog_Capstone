@@ -128,6 +128,7 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
+  __HAL_FLASH_PREFETCH_BUFFER_ENABLE(); // with 4 wait states at 170 MHz: the code runs faster (CubeMX leaves it off)
 
   /* USER CODE END Init */
 

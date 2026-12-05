@@ -19,7 +19,6 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "lvgl.h"
-#include <stdio.h>
 
 #define SCREEN_W 1024
 #define SCREEN_H 600
@@ -133,6 +132,5 @@ bool ui_splash_update (void)
     lv_obj_delete(s.box); // the logo and the version go with it
     s.box = s.logo = s.version = NULL;
     s.active = false;
-    printf("\r\nStart-up screen done (%lu ms)\r\n", (unsigned long)((uint32_t)(now - s.start) * portTICK_PERIOD_MS));
     return false;
 }

@@ -92,9 +92,23 @@ static bool other_channel_soloed (uint8_t channel)
     return console_state_remote_solo();
 }
 
+#if INPUT_GAIN_ALT_LOCAL
+// console channel 02's input gain code for channel INPUT_GAIN_ALT_TO_LOCAL's 0x63 A: 0x8000 | code while it's
+// wanted, 0 when not. Channel 2's I2C task sets it; the other channel's own task writes it into its own bus's
+// cache (each bus's cache is only touched by its own task). One 16-bit store: atomic.
+static volatile uint16_t s_ch02_gain;
+#endif
+
 void control_voltage_update (uint8_t channel)
 {
     if (channel >= CHANNELS) return;
+#if INPUT_GAIN_ALT_LOCAL
+    if (channel == INPUT_GAIN_ALT_TO_LOCAL - 1U) // channel 02's input gain onto this channel's 0x63 A (marks it only if changed)
+    {
+        const uint16_t g = s_ch02_gain;
+        if ((g & 0x8000U) != 0U) mcp4728_cache_write(CV_DAC_BUS[channel], INPUT_GAIN_ALT_ADDR, INPUT_GAIN_ALT_OUTPUT, (mcp4728_output_value_t)(g & 0x0FFFU));
+    }
+#endif
     routing_switches_wiring(); // the routing latch pin depends on which bucket this is (once known)
     const bool other_soloed = other_channel_soloed(channel);
 
@@ -130,9 +144,13 @@ void control_voltage_update (uint8_t channel)
     const comp_control_t comp = v->comp_control;
     xSemaphoreGive(channel_control_mutexes[channel]);
     params.master_fader = console_state_master_fader();
-#if INPUT_GAIN_ALT_LOCAL
-    // console channel 02 only: bucket 1 (from the master, or solo mode) and its second channel (CONFIG.h)
-    params.input_gain_alt = (channel == INPUT_GAIN_ALT_LOCAL - 1U) && console_state_wiring() == 1;
+#if INPUT_GAIN_ALT_LOCAL || INPUT_GAIN_ALT_BUCKETS
+    // the input gain also on the old gain-reduction output (CONFIG.h): console channel 02 (bucket 1 from the
+    // master, or solo mode), and every channel of the buckets in INPUT_GAIN_ALT_BUCKETS once the master says so
+    const uint8_t bucket = console_bucket(); // 0-3 as the master assigned it, 0xFF not yet
+    const bool ch02 = INPUT_GAIN_ALT_LOCAL != 0U && channel == INPUT_GAIN_ALT_LOCAL - 1U && console_state_wiring() == 1;
+    const bool whole_bucket = console_state_from_master() && bucket < 4U && ((INPUT_GAIN_ALT_BUCKETS >> bucket) & 1U) != 0U;
+    params.input_gain_alt = ch02 || whole_bucket;
 #endif
 
 #if COMP_LOOP_ENABLED
@@ -158,10 +176,16 @@ void control_voltage_update (uint8_t channel)
         // only marks a DAC for rewriting when a value changed
         mcp4728_cache_write(bus, CV_DAC_SLOTS[cv].addr, CV_DAC_SLOTS[cv].output, result.code[cv]);
     }
-#if INPUT_GAIN_ALT_LOCAL
-    if (params.input_gain_alt) // the same input gain code on the old gain-reduction output too (0x63 A)
+#if INPUT_GAIN_ALT_LOCAL || INPUT_GAIN_ALT_BUCKETS
+    if (whole_bucket) // buckets 3-4: the same input gain code on this channel's own old gain-reduction output (0x63 A)
     {
         mcp4728_cache_write(bus, INPUT_GAIN_ALT_ADDR, INPUT_GAIN_ALT_OUTPUT, result.code[CV_INPUT_GAIN]);
+    }
+#endif
+#if INPUT_GAIN_ALT_LOCAL
+    if (channel == INPUT_GAIN_ALT_LOCAL - 1U) // channel 02 on bucket 1: to channel 1's 0x63 A (its task writes it)
+    {
+        s_ch02_gain = ch02 ? (uint16_t)(0x8000U | (result.code[CV_INPUT_GAIN] & 0x0FFFU)) : 0U;
     }
 #endif
     s_at_max[channel] = result.at_max;

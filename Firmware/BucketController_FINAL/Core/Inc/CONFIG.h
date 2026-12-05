@@ -104,6 +104,15 @@
  *  (its fader at the 0 dB mark). Set to 1 once the faders are connected. */
 #define FADERS_CONNECTED 0
 
+/** 1: fader pin identification instead of the faders (fader_pin_test.h): with no faders connected, motor A pins get
+ *  1 kHz 50 % PWM switched on/off 10 times a second, motor B pins the same once a second, position (ADC) pins sit
+ *  high, touch pins go 2 s high / 2 s low. The start-up log lists them. 0: the faders as normal. */
+#define FADER_PIN_TEST 1
+
+/** The channel screens' picture, turned this far right (clockwise) from how it was first set up: 0, 90, 180 or 270
+ *  (displays.c: the ST7789 does the turning, so drawing costs the same) */
+#define DISPLAY_TURN 270 // 90 degrees left of how it was first set up
+
 /** Fader position of 0 dB (cv_mapping.pdf section 18): the level channels sit at while FADERS_CONNECTED is 0 */
 #define FADER_0DB_POSITION 44380U
 
@@ -155,12 +164,19 @@
 #define CV_DAC_BUS_CH3    I2C3
 #define CV_DAC_BUS_CH4    I2C4
 
-/** Console channel 02 only (bucket 1's second channel): its input gain CV also goes out on the MCP4728 output
- *  the compressor's gain-reduction CV used before it moved to the on-chip DACs (0x63 A, free on every strip).
- *  "Bucket 1" as the routing latch decides it: bucket 1 from the master, or solo mode (no master).
- *  The usual output (0x60 C) keeps getting the same code, so nothing changes where 0x63 A isn't wired.
- *  INPUT_GAIN_ALT_LOCAL 0 turns this off. */
-#define INPUT_GAIN_ALT_LOCAL   2    // the bucket's channel 1-4 (on bucket 1)
+/** The input gain CV also goes out on the MCP4728 output the compressor's gain-reduction CV used before it moved
+ *  to the on-chip DACs (0x63 A, free on every strip), for:
+ *   - console channel 02 (bucket 1's second channel), on CHANNEL 1's 0x63 A (INPUT_GAIN_ALT_TO_LOCAL): "bucket 1"
+ *     as the routing latch decides it, bucket 1 from the master or solo mode (no master). Channel 2's own 0x63 A
+ *     isn't used for it. INPUT_GAIN_ALT_LOCAL 0 turns this off;
+ *   - every channel of the buckets in INPUT_GAIN_ALT_BUCKETS (bit 0 = bucket 1 ... bit 3 = bucket 4), once the
+ *     master has made the bucket one of them: buckets 3 and 4 (channels 09-16, no EQ cards), so their input
+ *     gain CV can come in on the empty compressor slot's CV pin. 0 turns this off.
+ *  Buckets are numbered 1-4 from the left: bucket 1 is channels 01-04 (and any bucket with no master).
+ *  The usual output (0x60 C) keeps getting the same code, so nothing changes where 0x63 A isn't wired. */
+#define INPUT_GAIN_ALT_LOCAL   2    // the bucket's channel 1-4 (on bucket 1) whose input gain it is...
+#define INPUT_GAIN_ALT_TO_LOCAL 1   // ...and the channel whose 0x63 A carries it
+#define INPUT_GAIN_ALT_BUCKETS 0x0EU // buckets 2, 3 and 4 (channels 05-16): all their channels
 #define INPUT_GAIN_ALT_ADDR    0x63 // MCP4728 address on that channel's CV DAC bus...
 #define INPUT_GAIN_ALT_OUTPUT  0    // ...and output (0 = A)
 
@@ -173,7 +189,7 @@
  *  channels or BOOT_MASTER_TIMEOUT_MS passes (then solo mode: channels 01-04, and NO MASTER in red along
  *  the bottom of the channel screens; the link keeps listening for a master that starts later). The
  *  picture stays up at least BOOT_LOGO_MIN_MS, however quickly the master answers. */
-#define FIRMWARE_VERSION        "v1.09" // in small text in the bottom-right corner of the start-up picture
+#define FIRMWARE_VERSION        "v1.18" // in small text in the bottom-right corner of the start-up picture
 #define BOOT_FADE_IN_MS         500U
 #define BOOT_FADE_OUT_MS        200U
 #define BOOT_LOGO_MIN_MS        2000U   // from when the picture starts fading in

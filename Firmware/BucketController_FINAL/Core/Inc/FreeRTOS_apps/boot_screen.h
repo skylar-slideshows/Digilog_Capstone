@@ -30,4 +30,8 @@ void boot_screen_init (void);
 /** True once the start-up screen is over and the channel screens may draw */
 bool boot_screen_done (void);
 
+/** New firmware coming from the master: on, every LED off and the start-up picture with "updating..." where the
+ *  version goes; off (an update that stopped without restarting), the LEDs back (channel_display.c redraws). */
+void boot_screen_updating (bool on);
+
 #endif

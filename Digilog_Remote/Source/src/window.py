@@ -838,6 +838,18 @@ def build_gui():
         dpg.add_button(label="OK", width=-1, callback=lambda: dpg.hide_item("no_connection_popup"))
     dpg.bind_item_theme("no_connection_popup", "global_theme")
 
+    # The console asks for a name (SAVE NEW on "+ New mix", or RENAME): app_state.show_name_popup fills this in
+    with dpg.window(tag="name_popup", label="Name", modal=True, show=False,
+                     no_resize=True, no_collapse=True, width=380, height=150):
+        dpg.add_text("", tag="name_popup_prompt")
+        dpg.add_input_text(tag="name_popup_input", width=-1, on_enter=True,  # (24 at most: clean_mix_name)
+                           callback=lambda: app_state.answer_name_popup(True))
+        dpg.add_spacer(height=8)
+        with dpg.group(horizontal=True):
+            dpg.add_button(label="OK", width=170, callback=lambda: app_state.answer_name_popup(True))
+            dpg.add_button(label="Cancel", width=170, callback=lambda: app_state.answer_name_popup(False))
+    dpg.bind_item_theme("name_popup", "global_theme")
+
     dpg.bind_item_theme("save_dialog", "global_theme")
     dpg.bind_item_theme("open_dialog", "global_theme")
     dpg.bind_item_theme("save_template_dialog", "global_theme")

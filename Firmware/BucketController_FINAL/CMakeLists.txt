@@ -107,6 +107,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/hardware_drivers/button_driver.c
     Core/Src/hardware_drivers/mcp4728_cache.c
     Core/Src/hardware_drivers/fader_driver.c
+    Core/Src/hardware_drivers/fader_pin_test.c
     Core/Src/hardware_drivers/driver_st7789.c
     Core/Src/control_voltage.c
     Core/Src/cv_mapping.c

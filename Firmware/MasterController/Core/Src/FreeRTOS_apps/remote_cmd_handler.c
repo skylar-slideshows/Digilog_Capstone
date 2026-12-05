@@ -68,6 +68,7 @@ static const char *const VERBS[CMD_COUNT] = {
     "md",   // CMD_MD    mode
     "time", // CMD_TIME  the app's clock
     "fw",   // CMD_FW    bucket firmware (bucket_fw.h)
+    "name", // CMD_NAME  a name typed in the app (ui_mixes.c asked for it)
 };
 
 
@@ -190,11 +191,64 @@ static void set_clock (const char *cmd)
   A whole command has arrived: hand it to relay_task if it's for a bucket, then acknowledge
  ----------------------------------------------------------------------------------
 */
+/** "name <token> <name>": kept for the display task (remote_name_take) */
+static struct
+{
+    bool ready;
+    uint32_t token;
+    char name[48];
+} s_name;
+
+static void take_name (const char *cmd)
+{
+    const char *p = cmd + 4;
+    if (*p != ' ') return;
+    p++;
+    uint32_t token = 0;
+    while (*p >= '0' && *p <= '9') token = token * 10U + (uint32_t)(*p++ - '0');
+    if (*p == ' ') p++;
+    taskENTER_CRITICAL();
+    s_name.token = token;
+    strncpy(s_name.name, p, sizeof(s_name.name) - 1U);
+    s_name.name[sizeof(s_name.name) - 1U] = '\0';
+    s_name.ready = true;
+    taskEXIT_CRITICAL();
+}
+
+bool remote_name_take (uint32_t *token, char *name, size_t size)
+{
+    bool got = false;
+    taskENTER_CRITICAL();
+    if (s_name.ready)
+    {
+        s_name.ready = false;
+        *token = s_name.token;
+        strncpy(name, s_name.name, size - 1U);
+        name[size - 1U] = '\0';
+        got = true;
+    }
+    taskEXIT_CRITICAL();
+    return got;
+}
+
+void remote_ask_name (uint32_t token, const char *kind, const char *current)
+{
+    char t[96];
+    const int n = snprintf(t, sizeof(t), "$askname %lu %s %s^", (unsigned long)token, kind, current);
+    if (n > 0 && (size_t)n < sizeof(t)) remote_report(t, (uint16_t)n);
+}
+
+bool remote_app_connected (void)
+{
+    return s_app_open;
+}
+
 static void frame_complete (cmd_verb_t verb)
 {
     stat_frames++;
 
     if (verb == CMD_TIME) set_clock(rx);
+    if (verb == CMD_NAME) take_name(rx);
 
     if (verb == CMD_UD || verb == CMD_SW || verb == CMD_CHNM || verb == CMD_FW)
     {

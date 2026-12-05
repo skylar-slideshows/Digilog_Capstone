@@ -32,6 +32,7 @@
 #include "FreeRTOS_apps/compressor.h"
 #include "console_state_bucket.h"
 #include "FreeRTOS_apps/boot_screen.h"
+#include "fw_update.h"
 
 #define CHANNEL_DISPLAY_PERIOD_MS 33U   // about 30 checks a second
 #define SELECT_FLASH_MS           500U  // selected channel: title strip lighter for this long, then normal for this long
@@ -509,8 +510,25 @@ static void channel_display_task (void *argument)
 {
     (void)argument;
     while (!boot_screen_done()) osDelay(10); // the start-up screen has the displays until then
+    bool updating = false;
     for (;;)
     {
+        if (fw_update_active()) // new firmware coming from the master: its picture, LEDs off, no channel screens
+        {
+            if (!updating)
+            {
+                updating = true;
+                boot_screen_updating(true);
+            }
+            osDelay(50);
+            continue;
+        }
+        if (updating) // it stopped without restarting (abandoned): the channels back, every screen redrawn
+        {
+            updating = false;
+            for (uint8_t d = 0; d < CHANNELS; d++) s_shown[d].drawn = false;
+            boot_screen_updating(false);
+        }
         const bool flash_on = ((xTaskGetTickCount() / pdMS_TO_TICKS(SELECT_FLASH_MS)) & 1U) != 0U;
         for (uint8_t display = 0; display < CHANNELS; display++)
         {

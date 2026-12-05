@@ -88,7 +88,7 @@ static const uint32_t BUCKET_CS_GAP_US      = 10; // chip select high -> next tr
 #define AUTOMATION_REPORT_LATENCY_MS 7
 /** Which of B4-B6 is AUTO REC (0 = B4, 1 = B5, 2 = B6) */
 #define AUTO_REC_BUTTON             2
-#define FIRMWARE_VERSION "v1.09" // printed at start-up (the buckets show theirs on their start-up picture)
+#define FIRMWARE_VERSION "v1.13" // printed at start-up (the buckets show theirs on their start-up picture)
 /** The start-up screen on the big display (display/ui_splash.c): the DIGILOG logo fades in on black with
  *  FIRMWARE_VERSION small in the bottom-right corner, stays while the master first looks for the buckets (each has
  *  answered, or been given up after BUCKET_GIVE_UP_MS), at least SPLASH_MIN_MS from when it starts fading in and at
@@ -97,6 +97,24 @@ static const uint32_t BUCKET_CS_GAP_US      = 10; // chip select high -> next tr
 #define SPLASH_MIN_MS       2000U
 #define SPLASH_MAX_MS       5000U
 #define SPLASH_FADE_OUT_MS  200U
+
+/** The big screen (display/lt7683_display.c, display/if_port.c). LVGL draws DISPLAY_DRAW_LINES lines at a time into
+ *  one of two buffers while the other goes to the LT7683: by DMA (DMA1 channel 2) with DISPLAY_FLUSH_DMA 1, so the
+ *  next strip is drawn while the last one is sent; by the CPU with 0 (simpler, a little slower). Either way the
+ *  LT7683's WAIT line (PD6) holds the bus while its write FIFO is full, so pixels are just streamed out. RAM: two
+ *  buffers of DISPLAY_DRAW_LINES x 1024 x 2 bytes (16 KB at 4 lines). */
+#define DISPLAY_FLUSH_DMA   1
+#define DISPLAY_DRAW_LINES  4
+/** Once a second while the screen draws, the log says how many pixels went out, how long LVGL spent drawing and
+ *  how long the bus took (so it's clear which one limits the screen). 0: off. */
+#define DISPLAY_STATS       1
+
+/** FMC write timing to the LT7683, in HCLK cycles (5.9 ns at 170 MHz): a write takes ADDSET + DATAST + 1 + BUSTURN.
+ *  DATAST stays 8: with the WAIT line on, the FMC needs the LT7683 to raise WAIT within DATAST - 4 cycles of WR.
+ *  If the screen ever shows stray pixels, go back to the earlier, slower 4 / 8 / 2. */
+#define DISPLAY_FMC_WRITE_ADDSET   2U
+#define DISPLAY_FMC_WRITE_DATAST   8U
+#define DISPLAY_FMC_WRITE_BUSTURN  1U
 
 /** Bucket firmware over the link (FreeRTOS_apps/bucket_fw.h): how long each step may take before that bucket
  *  is given up (it keeps its old firmware). Erasing its spare flash bank takes 3-5 s, its final check well

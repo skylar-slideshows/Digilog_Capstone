@@ -46,6 +46,10 @@
 #define MOUNT_RETRY_MS 2000U
 #define AUTOSAVE_SUFFIX " (autosave)"
 #define TMP_FILE "0:/AUTOSAVE.TMP"
+#define META_BYTES 256U           // every file's header (see mix_file.h): a rename rewrites just this
+#define META_HEAD  "{\"meta\": {"
+
+static FIL s_copy; // the second file open while an old file is copied with a header in front
 
 
 /*=============================== THE APP'S NAMES FOR THE CONTROLS ================================*/
@@ -254,9 +258,151 @@ static bool is_dgl (const char *name)
            (dot[3] == 'L' || dot[3] == 'l') && dot[4] == '\0';
 }
 
-static uint16_t do_list (char names[][MIX_NAME_MAX + 1], uint16_t max)
+/*=============================== VERSIONS: THE HEADER ================================*/
+
+static uint32_t stamp_of (const mix_time_t *t)
 {
-    if (names == NULL || max == 0U || do_mount() != MIX_OK) return 0;
+    const uint32_t days = (uint32_t)(days_from_civil(t->year, t->month, t->day) - DAYS_1970_TO_2000);
+    return days * 86400U + t->hour * 3600U + t->minute * 60U + t->second;
+}
+
+static uint32_t now_stamp (void)
+{
+    mix_time_t t;
+    mix_clock_now(&t);
+    return stamp_of(&t);
+}
+
+void mix_file_time_text (uint32_t saved, char *out, size_t size)
+{
+    mix_time_t t;
+    civil_from_days((int32_t)(saved / 86400U) + DAYS_1970_TO_2000, &t);
+    const uint32_t sod = saved % 86400U;
+    snprintf(out, size, "%04u-%02u-%02u %02u:%02u:%02u", t.year, t.month, t.day, (unsigned)(sod / 3600U),
+             (unsigned)((sod / 60U) % 60U), (unsigned)(sod % 60U));
+}
+
+static int digits (const char *s, uint8_t n)
+{
+    int v = 0;
+    for (uint8_t i = 0; i < n; i++)
+    {
+        if (s[i] < '0' || s[i] > '9') return -1;
+        v = v * 10 + (s[i] - '0');
+    }
+    return v;
+}
+
+/** "2026-12-02 00:34:02" -> seconds since 2000 (0 if it can't be read) */
+static uint32_t stamp_from_text (const char *s)
+{
+    if (strlen(s) < 19U || s[4] != '-' || s[7] != '-' || s[10] != ' ' || s[13] != ':' || s[16] != ':') return 0;
+    const int y = digits(s, 4), mo = digits(s + 5, 2), d = digits(s + 8, 2);
+    const int h = digits(s + 11, 2), mi = digits(s + 14, 2), se = digits(s + 17, 2);
+    if (y < 2000 || mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || se < 0 || se > 59) return 0;
+    const mix_time_t t = {(uint16_t)y, (uint8_t)mo, (uint8_t)d, (uint8_t)h, (uint8_t)mi, (uint8_t)se};
+    return stamp_of(&t);
+}
+
+void mix_file_clean_name (const char *in, char out[MIX_TITLE_MAX + 1])
+{
+    size_t n = 0;
+    for (; in != NULL && *in != '\0' && n < MIX_TITLE_MAX; in++)
+    {
+        const char c = *in;
+        if (c < 0x20 || c > 0x7E || c == '"' || c == '\\' || c == '%' || c == '$' || c == '^' || c == '#') continue;
+        if (c == ' ' && n == 0U) continue; // no leading spaces
+        out[n++] = c;
+    }
+    while (n > 0U && out[n - 1U] == ' ') n--;
+    out[n] = '\0';
+}
+
+/** A new mix with no name yet: "Mix 2026-12-02 00:34" (the remote app asks for one; RENAME changes it) */
+static void provisional_name (char out[MIX_TITLE_MAX + 1])
+{
+    mix_time_t t;
+    mix_clock_now(&t);
+    snprintf(out, MIX_TITLE_MAX + 1U, "Mix %04u-%02u-%02u %02u:%02u", t.year, t.month, t.day, t.hour, t.minute);
+}
+
+/** The header: exactly META_BYTES characters, the last a newline (plus a terminating zero). Names are
+ *  clean (mix_file_clean_name), so nothing in them needs escaping. */
+static void meta_text (char out[META_BYTES + 1], const char *mix, const char *title, uint32_t saved, bool autosave, bool automation)
+{
+    char when[24];
+    mix_file_time_text(saved, when, sizeof(when));
+    int n = snprintf(out, META_BYTES + 1U, META_HEAD "\"mix\": \"%s\", \"title\": \"%s\", \"saved\": \"%s\", \"autosave\": %s, \"automation\": %s},",
+                     mix, title, when, autosave ? "true" : "false", automation ? "true" : "false");
+    if (n < 0 || n > (int)META_BYTES - 1) n = (int)META_BYTES - 1; // (at most about 140: never)
+    memset(out + n, ' ', META_BYTES - 1U - (size_t)n);
+    out[META_BYTES - 1U] = '\n';
+    out[META_BYTES] = '\0';
+}
+
+/** One of the header's strings: the text after key up to its closing quote */
+static void meta_string (const char *head, const char *key, char *out, size_t size)
+{
+    out[0] = '\0';
+    const char *p = strstr(head, key);
+    if (p == NULL) return;
+    p += strlen(key);
+    size_t n = 0;
+    while (*p != '\0' && *p != '"' && n + 1U < size) out[n++] = *p++;
+    out[n] = '\0';
+}
+
+typedef enum { ENTRY_NONE = 0, ENTRY_OLD, ENTRY_HEADER } entry_kind_t;
+
+/** What a file is a version of: its header; or, for a file from before headers, its name and date */
+static entry_kind_t read_entry (const FILINFO *fno, mix_entry_t *e)
+{
+    memset(e, 0, sizeof(*e));
+    strncpy(e->file, fno->fname, MIX_NAME_MAX);
+    char path[MIX_NAME_MAX + 8], head[META_BYTES + 1];
+    path_of(path, sizeof(path), fno->fname);
+    UINT got = 0;
+    if (f_open(&USERFile, path, FA_READ) != FR_OK) return ENTRY_NONE;
+    const FRESULT fr = f_read(&USERFile, head, META_BYTES, &got);
+    (void)f_close(&USERFile);
+    if (fr != FR_OK) return ENTRY_NONE;
+    head[got] = '\0';
+    if (strncmp(head, META_HEAD, strlen(META_HEAD)) == 0)
+    {
+        char when[24];
+        meta_string(head, "\"mix\": \"", e->mix, sizeof(e->mix));
+        meta_string(head, "\"title\": \"", e->title, sizeof(e->title));
+        meta_string(head, "\"saved\": \"", when, sizeof(when));
+        e->saved = stamp_from_text(when);
+        e->autosave = strstr(head, "\"autosave\": true") != NULL;
+        e->automation = strstr(head, "\"automation\": true") != NULL;
+        if (e->mix[0] != '\0') return ENTRY_HEADER;
+    }
+    // "<mix>.dgl" or "<mix> (autosave).dgl", saved when the card says
+    char base[MIX_NAME_MAX + 1];
+    memcpy(base, e->file, sizeof(base));
+    char *dot = strrchr(base, '.');
+    if (dot != NULL) *dot = '\0';
+    const size_t n = strlen(base), suffix = strlen(AUTOSAVE_SUFFIX);
+    e->autosave = n >= suffix && strcmp(base + n - suffix, AUTOSAVE_SUFFIX) == 0;
+    if (e->autosave) base[n - suffix] = '\0';
+    mix_file_clean_name(base, e->mix);
+    if (e->mix[0] == '\0') snprintf(e->mix, sizeof(e->mix), "Mix");
+    e->title[0] = '\0';
+    const mix_time_t t = {(uint16_t)(1980U + (fno->fdate >> 9)), (uint8_t)((fno->fdate >> 5) & 15U), (uint8_t)(fno->fdate & 31U),
+                          (uint8_t)(fno->ftime >> 11), (uint8_t)((fno->ftime >> 5) & 63U), (uint8_t)((fno->ftime & 31U) * 2U)};
+    e->saved = (t.year >= 2000U && t.month >= 1U && t.month <= 12U && t.day >= 1U) ? stamp_of(&t) : 0U;
+    return ENTRY_OLD;
+}
+
+static bool listable (const FILINFO *fno)
+{
+    return (fno->fattrib & (AM_DIR | AM_HID | AM_SYS)) == 0U && is_dgl(fno->fname) && strlen(fno->fname) <= MIX_NAME_MAX;
+}
+
+static uint16_t do_list (mix_entry_t *list, uint16_t max)
+{
+    if (list == NULL || max == 0U || do_mount() != MIX_OK) return 0;
     DIR dir;
     FILINFO fno;
     FRESULT fr = f_opendir(&dir, USERPath);
@@ -266,29 +412,19 @@ static uint16_t do_list (char names[][MIX_NAME_MAX + 1], uint16_t max)
         return 0;
     }
     uint16_t n = 0;
-    while ((fr = f_readdir(&dir, &fno)) == FR_OK && fno.fname[0] != '\0' && n < max)
+    while ((fr = f_readdir(&dir, &fno)) == FR_OK && fno.fname[0] != '\0')
     {
-        if (fno.fattrib & (AM_DIR | AM_HID | AM_SYS)) continue;
-        if (!is_dgl(fno.fname) || strlen(fno.fname) > MIX_NAME_MAX) continue;
-        strncpy(names[n], fno.fname, MIX_NAME_MAX);
-        names[n][MIX_NAME_MAX] = '\0';
-        n++;
+        mix_entry_t e;
+        if (!listable(&fno) || read_entry(&fno, &e) == ENTRY_NONE) continue;
+        uint16_t at = n; // the newest first; when the list is full, the oldest gives way
+        while (at > 0U && list[at - 1U].saved < e.saved) at--;
+        if (at >= max) continue;
+        if (n < max) n++;
+        for (uint16_t i = (uint16_t)(n - 1U); i > at; i--) list[i] = list[i - 1U];
+        list[at] = e;
     }
     (void)f_closedir(&dir);
     if (fr != FR_OK) card_failed(fr);
-
-    for (uint16_t i = 1; i < n; i++) // sorted by name (insertion sort: a few dozen at most)
-    {
-        char key[MIX_NAME_MAX + 1];
-        memcpy(key, names[i], sizeof(key));
-        int32_t j = (int32_t)i - 1;
-        while (j >= 0 && strcmp(names[j], key) > 0)
-        {
-            memcpy(names[j + 1], names[j], sizeof(key));
-            j--;
-        }
-        memcpy(names[j + 1], key, sizeof(key));
-    }
     return n;
 }
 
@@ -452,7 +588,7 @@ static void write_automation (writer_t *w)
 }
 
 /** The whole mix to a file. new_only: fail if it exists; otherwise written alongside and renamed over it. */
-static mix_result_t save_as (const char *name, bool new_only)
+static mix_result_t save_as (const char *name, bool new_only, const char *mix, const char *title, uint32_t saved, bool autosave, bool automation)
 {
     char path[MIX_NAME_MAX + 8];
     path_of(path, sizeof(path), name);
@@ -465,7 +601,10 @@ static mix_result_t save_as (const char *name, bool new_only)
         return MIX_DISK_ERROR;
     }
     writer_t w = {.f = &USERFile};
-    w_str(&w, "{\n  \"version\": 4,\n  \"current_channel\": \"Channel 1\",\n  \"channels\": {\n");
+    char head[META_BYTES + 1];
+    meta_text(head, mix, title, saved, autosave, automation);
+    w_str(&w, head); // "{"meta": {...}," then the mix as it always was
+    w_str(&w, "  \"version\": 4,\n  \"current_channel\": \"Channel 1\",\n  \"channels\": {\n");
     for (uint16_t ch = 0; ch < CONSOLE_CHANNELS; ch++) write_channel(&w, ch, ch + 1U == CONSOLE_CHANNELS);
     w_str(&w, "  },\n");
     write_master(&w);
@@ -490,7 +629,9 @@ static mix_result_t save_as (const char *name, bool new_only)
 // what was last saved, for autosave
 static uint32_t s_saved_changes, s_saved_moves;
 static TickType_t s_saved_at;
-static char s_auto_base[MIX_NAME_MAX + 1]; // the autosave's name, before " (autosave).dgl"
+static char s_mix[MIX_TITLE_MAX + 1];          // the mix autosave saves into: the one last saved or loaded
+static char s_autosave_file[MIX_NAME_MAX + 1]; // its autosave file, once known ("" until then)
+static char s_automation_file[MIX_NAME_MAX + 1]; // its "(automation)" file, likewise
 static volatile uint32_t s_autosaves;
 static char s_autosave_name[MIX_NAME_MAX + 1];
 
@@ -501,29 +642,105 @@ static void mark_saved (void)
     s_saved_at = xTaskGetTickCount();
 }
 
-static mix_result_t do_save_new (char saved_name[MIX_NAME_MAX + 1])
+static void set_current_mix (const char *mix)
+{
+    if (strcmp(s_mix, mix) == 0) return;
+    taskENTER_CRITICAL();
+    snprintf(s_mix, sizeof(s_mix), "%s", mix);
+    taskEXIT_CRITICAL();
+    s_autosave_file[0] = '\0'; // found (or made) at its first autosave
+    s_automation_file[0] = '\0';
+}
+
+void mix_file_current_mix (char out[MIX_TITLE_MAX + 1])
+{
+    taskENTER_CRITICAL();
+    memcpy(out, s_mix, sizeof(s_mix));
+    taskEXIT_CRITICAL();
+}
+
+/** A new file's name: when it was saved ("2026-12-02 00-34-02.dgl", " (2)" for a second one that second) */
+static void time_file (char out[MIX_NAME_MAX + 1], const mix_time_t *t, uint8_t attempt, const char *suffix)
+{
+    int n = snprintf(out, MIX_NAME_MAX + 1U, "%04u-%02u-%02u %02u-%02u-%02u", t->year, t->month, t->day, t->hour, t->minute, t->second);
+    if (attempt > 0U && n > 0) n += snprintf(out + n, MIX_NAME_MAX + 1U - (size_t)n, " (%u)", (unsigned)attempt + 1U);
+    if (n > 0) snprintf(out + n, MIX_NAME_MAX + 1U - (size_t)n, "%s.dgl", suffix);
+}
+
+static mix_result_t do_save_version (const char *mix, char saved_file[MIX_NAME_MAX + 1])
 {
     if (automation_busy()) return MIX_BUSY; // its moves aren't all in the store yet
     const mix_result_t m = do_mount();
     if (m != MIX_OK) return m;
-
+    char name[MIX_TITLE_MAX + 1];
+    mix_file_clean_name(mix, name);
+    if (name[0] == '\0') provisional_name(name);
     mix_time_t t;
     mix_clock_now(&t);
     for (uint8_t attempt = 0; attempt < 10U; attempt++)
     {
-        char name[MIX_NAME_MAX + 1];
-        if (attempt == 0U) snprintf(name, sizeof(name), "%02u-%02u-%02u.dgl", t.hour, t.minute, t.second);
-        else snprintf(name, sizeof(name), "%02u-%02u-%02u (%u).dgl", t.hour, t.minute, t.second, (unsigned)attempt + 1U);
-        const mix_result_t r = save_as(name, true);
-        if (r == MIX_EXISTS) continue; // saved twice in a second: the next title
+        char file[MIX_NAME_MAX + 1];
+        time_file(file, &t, attempt, "");
+        const mix_result_t r = save_as(file, true, name, "", stamp_of(&t), false, false);
+        if (r == MIX_EXISTS) continue; // saved twice in a second: the next name
         if (r == MIX_OK)
         {
-            if (saved_name != NULL) memcpy(saved_name, name, sizeof(name));
+            if (saved_file != NULL) memcpy(saved_file, file, sizeof(file));
+            set_current_mix(name);
             mark_saved();
         }
         return r;
     }
     return MIX_EXISTS;
+}
+
+/** The file the current mix's autosave (or its "(automation)" version) goes into: the one on the card already,
+ *  else a new one */
+static void find_kind_file (bool automation, char out[MIX_NAME_MAX + 1])
+{
+    DIR dir;
+    FILINFO fno;
+    out[0] = '\0';
+    if (f_opendir(&dir, USERPath) == FR_OK)
+    {
+        while (f_readdir(&dir, &fno) == FR_OK && fno.fname[0] != '\0')
+        {
+            mix_entry_t e;
+            if (!listable(&fno) || read_entry(&fno, &e) == ENTRY_NONE) continue;
+            if ((automation ? e.automation : e.autosave) && strcmp(e.mix, s_mix) == 0)
+            {
+                memcpy(out, e.file, MIX_NAME_MAX + 1U);
+                break;
+            }
+        }
+        (void)f_closedir(&dir);
+    }
+    if (out[0] == '\0')
+    {
+        mix_time_t t;
+        mix_clock_now(&t);
+        time_file(out, &t, 0, automation ? " (automation)" : AUTOSAVE_SUFFIX);
+    }
+}
+
+/** An AUTO REC pass has been written into the mix: the mix (its moves with it) into its "(automation)" version */
+static void automation_save (void)
+{
+    if (!s_mounted) return;
+    if (s_mix[0] == '\0')
+    {
+        char name[MIX_TITLE_MAX + 1];
+        provisional_name(name);
+        set_current_mix(name);
+    }
+    if (s_automation_file[0] == '\0') find_kind_file(true, s_automation_file);
+    if (save_as(s_automation_file, false, s_mix, "", now_stamp(), false, true) == MIX_OK)
+    {
+        memcpy(s_autosave_name, s_automation_file, sizeof(s_autosave_name));
+        s_autosaves++;
+        printf("\r\nAUTO REC: the pass saved into %s (%s)\n", s_mix, s_automation_file);
+    }
+    mark_saved();
 }
 
 /** Autosave: AUTOSAVE_PERIOD_MS after the last save if the mix changed, or after AUTOSAVE_AFTER_MOVES moves */
@@ -535,21 +752,153 @@ static void autosave_check (void)
     const bool period = changed && (TickType_t)(xTaskGetTickCount() - s_saved_at) >= pdMS_TO_TICKS(AUTOSAVE_PERIOD_MS);
     if (!period && moves < AUTOSAVE_AFTER_MOVES) return;
 
-    if (s_auto_base[0] == '\0') // a mix started here: titled with the time of its first autosave
+    if (s_mix[0] == '\0') // a mix started here and never saved: named with the time (RENAME on the MIXES page)
     {
-        mix_time_t t;
-        mix_clock_now(&t);
-        snprintf(s_auto_base, sizeof(s_auto_base), "%02u-%02u-%02u", t.hour, t.minute, t.second);
+        char name[MIX_TITLE_MAX + 1];
+        provisional_name(name);
+        set_current_mix(name);
     }
-    char name[MIX_NAME_MAX + 1];
-    snprintf(name, sizeof(name), "%.*s" AUTOSAVE_SUFFIX ".dgl", (int)(MIX_NAME_MAX - sizeof(AUTOSAVE_SUFFIX ".dgl") + 1), s_auto_base);
-    if (save_as(name, false) == MIX_OK)
+    if (s_autosave_file[0] == '\0') find_kind_file(false, s_autosave_file);
+    if (save_as(s_autosave_file, false, s_mix, "", now_stamp(), true, false) == MIX_OK)
     {
-        memcpy(s_autosave_name, name, sizeof(name));
+        memcpy(s_autosave_name, s_autosave_file, sizeof(s_autosave_name));
         s_autosaves++;
-        printf("\r\nAutosaved %s\n", name);
+        printf("\r\nAutosaved %s (%s)\n", s_mix, s_autosave_file);
     }
     mark_saved(); // even if it failed: try again a period later, not every pass
+}
+
+/** Rewrites a file's header with mix and/or title (NULL: as it is), keeping when it was saved and whether it's an
+ *  autosave. A file from before headers is copied with one in front, and the copy replaces it. */
+static mix_result_t set_header (const char *file, const char *mix, const char *title)
+{
+    char path[MIX_NAME_MAX + 8];
+    path_of(path, sizeof(path), file);
+    FILINFO fno;
+    FRESULT fr = f_stat(path, &fno);
+    if (fr != FR_OK)
+    {
+        if (fr == FR_NO_FILE) return MIX_NOT_FOUND;
+        card_failed(fr);
+        return MIX_DISK_ERROR;
+    }
+    mix_entry_t e;
+    const entry_kind_t kind = read_entry(&fno, &e);
+    if (kind == ENTRY_NONE) return MIX_DISK_ERROR;
+    char head[META_BYTES + 1];
+    meta_text(head, mix != NULL ? mix : e.mix, title != NULL ? title : e.title, e.saved != 0U ? e.saved : now_stamp(), e.autosave, e.automation);
+    UINT put = 0;
+    if (kind == ENTRY_HEADER) // in place
+    {
+        fr = f_open(&USERFile, path, FA_WRITE | FA_OPEN_EXISTING);
+        if (fr == FR_OK)
+        {
+            fr = f_write(&USERFile, head, META_BYTES, &put);
+            const FRESULT c = f_close(&USERFile);
+            if (fr == FR_OK) fr = c;
+        }
+        if (fr != FR_OK || put != META_BYTES)
+        {
+            card_failed(fr != FR_OK ? fr : FR_DISK_ERR);
+            return MIX_DISK_ERROR;
+        }
+        return MIX_OK;
+    }
+    // from before headers: the header, then the old file after its opening brace, into a copy that replaces it
+    fr = f_open(&USERFile, path, FA_READ);
+    if (fr == FR_OK)
+    {
+        fr = f_open(&s_copy, TMP_FILE, FA_WRITE | FA_CREATE_ALWAYS);
+        if (fr != FR_OK) (void)f_close(&USERFile);
+    }
+    if (fr != FR_OK)
+    {
+        card_failed(fr);
+        return MIX_DISK_ERROR;
+    }
+    fr = f_write(&s_copy, head, META_BYTES, &put);
+    if (put != META_BYTES) fr = FR_DISK_ERR;
+    bool brace = false;
+    char buf[256];
+    UINT got = 1;
+    while (fr == FR_OK && got > 0U)
+    {
+        fr = f_read(&USERFile, buf, sizeof(buf), &got);
+        size_t from = 0;
+        if (!brace)
+        {
+            while (from < got && buf[from] != '{') from++;
+            if (from >= got) continue;
+            brace = true;
+            from++;
+        }
+        if (fr == FR_OK && got > from)
+        {
+            fr = f_write(&s_copy, buf + from, got - (UINT)from, &put);
+            if (put != got - (UINT)from) fr = FR_DISK_ERR;
+        }
+    }
+    const FRESULT c1 = f_close(&USERFile), c2 = f_close(&s_copy);
+    if (fr == FR_OK) fr = c1 != FR_OK ? c1 : c2;
+    if (fr != FR_OK || !brace)
+    {
+        (void)f_unlink(TMP_FILE);
+        if (fr != FR_OK) card_failed(fr);
+        return fr != FR_OK ? MIX_DISK_ERROR : MIX_BAD_FILE;
+    }
+    (void)f_unlink(path);
+    if (f_rename(TMP_FILE, path) != FR_OK) return MIX_DISK_ERROR;
+    return MIX_OK;
+}
+
+static mix_result_t do_rename_version (const char *file, const char *title)
+{
+    const mix_result_t m = do_mount();
+    if (m != MIX_OK) return m;
+    char t[MIX_TITLE_MAX + 1];
+    mix_file_clean_name(title, t);
+    return set_header(file, NULL, t); // "" takes its own name away
+}
+
+static mix_result_t do_rename_mix (const char *mix, const char *new_name)
+{
+    const mix_result_t m = do_mount();
+    if (m != MIX_OK) return m;
+    char to[MIX_TITLE_MAX + 1];
+    mix_file_clean_name(new_name, to);
+    if (to[0] == '\0') return MIX_NOT_FOUND;
+    // files with a header are rewritten on the way through the folder; one from before headers at a time
+    // after it (its copy changes the folder), and then round again
+    mix_result_t r = MIX_NOT_FOUND;
+    for (uint8_t round = 0; round < MIX_LIST_MAX + 1U; round++)
+    {
+        DIR dir;
+        FILINFO fno;
+        if (f_opendir(&dir, USERPath) != FR_OK) return MIX_DISK_ERROR;
+        char old[MIX_NAME_MAX + 1] = "";
+        while (f_readdir(&dir, &fno) == FR_OK && fno.fname[0] != '\0')
+        {
+            mix_entry_t e;
+            if (!listable(&fno)) continue;
+            const entry_kind_t kind = read_entry(&fno, &e);
+            if (kind == ENTRY_NONE || strcmp(e.mix, mix) != 0) continue;
+            if (kind == ENTRY_OLD) { memcpy(old, e.file, sizeof(old)); break; }
+            r = set_header(e.file, to, NULL);
+            if (r != MIX_OK) break;
+        }
+        (void)f_closedir(&dir);
+        if (r != MIX_OK && r != MIX_NOT_FOUND) return r;
+        if (old[0] == '\0') break;
+        r = set_header(old, to, NULL);
+        if (r != MIX_OK) return r;
+    }
+    if (r == MIX_OK && strcmp(s_mix, mix) == 0)
+    {
+        taskENTER_CRITICAL();
+        memcpy(s_mix, to, sizeof(s_mix)); // autosave carries on into the same file
+        taskEXIT_CRITICAL();
+    }
+    return r;
 }
 
 uint32_t mix_file_autosaves (char name[MIX_NAME_MAX + 1])
@@ -938,12 +1287,14 @@ static mix_result_t do_load (const char *name, mix_load_report_t *report)
     }
     if (!parsed || report->channels == 0U) return MIX_BAD_FILE;
 
-    // its autosaves go next to it: "<name> (autosave).dgl"
-    snprintf(s_auto_base, sizeof(s_auto_base), "%s", name);
-    char *dot = strrchr(s_auto_base, '.');
-    if (dot != NULL) *dot = '\0';
-    const size_t n = strlen(s_auto_base), suffix = strlen(AUTOSAVE_SUFFIX);
-    if (n >= suffix && strcmp(s_auto_base + n - suffix, AUTOSAVE_SUFFIX) == 0) s_auto_base[n - suffix] = '\0';
+    // autosave now saves into this file's mix
+    {
+        char path[MIX_NAME_MAX + 8];
+        path_of(path, sizeof(path), name);
+        FILINFO fno;
+        mix_entry_t e;
+        if (f_stat(path, &fno) == FR_OK && read_entry(&fno, &e) != ENTRY_NONE) set_current_mix(e.mix);
+    }
     mark_saved();
     return MIX_OK;
 }
@@ -951,13 +1302,13 @@ static mix_result_t do_load (const char *name, mix_load_report_t *report)
 
 /*=============================== THE STORAGE TASK ================================*/
 
-typedef enum { JOB_NONE = 0, JOB_MOUNT, JOB_LIST, JOB_SAVE, JOB_LOAD, JOB_DELETE, JOB_FORMAT } job_op_t;
+typedef enum { JOB_NONE = 0, JOB_MOUNT, JOB_LIST, JOB_SAVE, JOB_LOAD, JOB_DELETE, JOB_FORMAT, JOB_RENAME_MIX, JOB_RENAME_VERSION } job_op_t;
 
 static struct
 {
     volatile job_op_t op;
-    const char *name;
-    char (*names)[MIX_NAME_MAX + 1];
+    const char *name, *name2;
+    mix_entry_t *list;
     uint16_t max, count;
     char *saved;
     mix_load_report_t *report;
@@ -975,8 +1326,10 @@ static void do_job (void)
     switch (s_job.op)
     {
         case JOB_MOUNT:  s_job.result = do_mount(); break;
-        case JOB_LIST:   s_job.count = do_list(s_job.names, s_job.max); s_job.result = MIX_OK; break;
-        case JOB_SAVE:   s_job.result = do_save_new(s_job.saved); break;
+        case JOB_LIST:   s_job.count = do_list(s_job.list, s_job.max); s_job.result = MIX_OK; break;
+        case JOB_SAVE:   s_job.result = do_save_version(s_job.name, s_job.saved); break;
+        case JOB_RENAME_MIX:     s_job.result = do_rename_mix(s_job.name, s_job.name2); break;
+        case JOB_RENAME_VERSION: s_job.result = do_rename_version(s_job.name, s_job.name2); break;
         case JOB_LOAD:   s_job.result = do_load(s_job.name, s_job.report); break;
         case JOB_DELETE: s_job.result = do_delete(s_job.name); break;
         case JOB_FORMAT: s_job.result = do_format(); break;
@@ -1017,10 +1370,10 @@ mix_result_t mix_file_mount (void)
     return r;
 }
 
-uint16_t mix_file_list (char names[][MIX_NAME_MAX + 1], uint16_t max)
+uint16_t mix_file_list (mix_entry_t *list, uint16_t max)
 {
     job_begin(JOB_LIST);
-    s_job.names = names;
+    s_job.list = list;
     s_job.max = max;
     run_job();
     const uint16_t n = s_job.count;
@@ -1028,10 +1381,33 @@ uint16_t mix_file_list (char names[][MIX_NAME_MAX + 1], uint16_t max)
     return n;
 }
 
-mix_result_t mix_file_save_new (char saved_name[MIX_NAME_MAX + 1])
+mix_result_t mix_file_save_version (const char *mix, char saved_file[MIX_NAME_MAX + 1])
 {
     job_begin(JOB_SAVE);
-    s_job.saved = saved_name;
+    s_job.name = mix;
+    s_job.saved = saved_file;
+    run_job();
+    const mix_result_t r = s_job.result;
+    job_end();
+    return r;
+}
+
+mix_result_t mix_file_rename_mix (const char *mix, const char *new_name)
+{
+    job_begin(JOB_RENAME_MIX);
+    s_job.name = mix;
+    s_job.name2 = new_name;
+    run_job();
+    const mix_result_t r = s_job.result;
+    job_end();
+    return r;
+}
+
+mix_result_t mix_file_rename_version (const char *file, const char *title)
+{
+    job_begin(JOB_RENAME_VERSION);
+    s_job.name = file;
+    s_job.name2 = title;
     run_job();
     const mix_result_t r = s_job.result;
     job_end();
@@ -1086,6 +1462,7 @@ void mix_file_service (void)
         (void)xSemaphoreGive(s_job_done);
     }
     if (s_mounted) automation_service(); // moves to and from the card
+    if (automation_take_pass_written()) automation_save(); // a pass written in: the mix's "(automation)" version
     autosave_check();
 }
 

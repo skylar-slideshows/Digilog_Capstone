@@ -220,6 +220,7 @@ static void send_dirty (void)
         for (uint8_t lane = 0; lane < AUTO_LANES; lane++)
         {
             if (!bit(s_dirty, ch, lane)) continue;
+            if (!automation_lane_automated(ch, lane)) continue; // input settings: not played back (older files may hold them)
             const uint16_t v = s_out[ch][lane];
             char cmd[32], app[32];
             int n, m;
@@ -384,9 +385,24 @@ uint16_t automation_lane_now (uint16_t ch, uint8_t lane)
     return static_value(ch, lane);
 }
 
+static volatile bool s_pass_written;
+
+bool automation_lane_automated (uint16_t ch, uint8_t lane)
+{
+    // the input section's settings (input type, phase, +48V, HPF: sw 0-3) stay as the mix has them
+    return ch == AUTO_MASTER_CH || lane < AUTO_LANE_SW(0) || lane > AUTO_LANE_SW(3);
+}
+
+bool automation_take_pass_written (void)
+{
+    if (!s_pass_written) return false;
+    s_pass_written = false;
+    return true;
+}
+
 bool automation_record (uint16_t ch, uint8_t lane, uint16_t value, uint32_t tick, uint32_t latency_ms)
 {
-    if (s_rec != AUTO_REC_RECORDING || ch >= AUTO_CHANNELS || lane >= AUTO_LANES) return false;
+    if (s_rec != AUTO_REC_RECORDING || ch >= AUTO_CHANNELS || lane >= AUTO_LANES || !automation_lane_automated(ch, lane)) return false;
     uint32_t t;
     if (!daw_control_position_at(tick - pdMS_TO_TICKS(latency_ms), &t)) return false;
 
@@ -552,6 +568,7 @@ void automation_service (void)
         xSemaphoreGive(s_lock);
         mix_state_changed();
         printf("\r\nAUTO REC: pass written, %lu moves in the mix\n", (unsigned long)s_store_n);
+        s_pass_written = true; // mix_file.c saves the mix's "(automation)" version
     }
 
     // each automated control's value at a time: the store replayed up to it

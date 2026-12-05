@@ -30,6 +30,7 @@
 #include "cmsis_os2.h"
 #include "control_integration/control_interface.h"
 #include "hardware_drivers/fader_driver.h"
+#include "hardware_drivers/fader_pin_test.h"
 #include "hardware_drivers/i2c_driver.h"
 #include "hardware_drivers/mcp23017.h"
 #include "hardware_drivers/mcp4728.h"
@@ -315,8 +316,13 @@ int main(void)
 
   init_led_handler(); // start LED frame renderer
   init_i2c_scheduler();
+#if FADER_PIN_TEST
+  init_faders();          // (only its state: in this mode the motors aren't driven, see fader_pin_test.h)
+  fader_pin_test_start(); // fader pins driven with test signals to find them (CONFIG.h FADER_PIN_TEST)
+#else
   init_fader_poller();
   init_faders();
+#endif
   boot_screen_init();     // start-up picture and LED animation until the master answers (or solo mode)
   init_channel_display(); // channel screens (after displays_init and init_control_interface)
 

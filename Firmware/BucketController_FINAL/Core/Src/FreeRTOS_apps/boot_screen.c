@@ -92,6 +92,31 @@ static void boot_task (void *argument)
     osThreadExit();
 }
 
+void boot_screen_updating (bool on)
+{
+    if (!on)
+    {
+        led_brightness(s_led_brightness);
+        return;
+    }
+    led_brightness(0); // every LED off
+    const uint8_t size = 12;
+    static const char TEXT[] = "updating...";
+    const int16_t w = (int16_t)ui_text_width(TEXT, size);
+    const ui_text_t note = {(int16_t)(UI_SCREEN_W - 4 - w), (int16_t)(UI_SCREEN_H - 4 - size), size, UI_RGB(0xA0, 0xA0, 0xA0), TEXT};
+    const ui_region_t corner = {
+        .x0 = note.x, .y0 = note.y, .x1 = UI_SCREEN_W - 5, .y1 = UI_SCREEN_H - 5,
+        .background = UI_RGB(0, 0, 0),
+        .texts = &note,
+        .text_count = 1,
+    };
+    for (uint8_t d = 0; d < DISPLAY_COUNT; d++)
+    {
+        displays_draw_image(d, 0, 0, &digilog);
+        displays_draw_region(d, &corner);
+    }
+}
+
 void boot_screen_init (void)
 {
     s_led_brightness = led_get_brightness();

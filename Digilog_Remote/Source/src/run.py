@@ -37,6 +37,9 @@ def handle_incoming_command(command_text: str):
             app_state.apply_incoming_channel_name(int(parts[1]), name)
         elif cmd == "chct":
             app_state.apply_incoming_channel_count(int(parts[1]))
+        elif cmd == "askname" and len(parts) >= 3:
+            # the console wants a name typed: "askname <token> <new|mix|version> <current name>"
+            app_state.show_name_popup(int(parts[1]), parts[2], " ".join(parts[3:]))
     except Exception as e:
         # The console now sends its own changes ($ud/$sw: knobs moved on the panel, automation playing
         # back). One the GUI can't show is noted in the console log; it mustn't read as a connection error.
@@ -49,6 +52,8 @@ def main():
     # Instantiate the STM32 USART serial communicator
     stm32 = STM32Serial()
     app_state.bucket_firmware_upload = stm32.upload_bucket_firmware  # the Flash Firmware window's bucket section
+    # a name typed for the console ("$askname"): back as "name <token> <name>"; a missed ack just means no rename
+    app_state.name_answer_handler = lambda token, name: stm32.send_with_ack(f"name {token} {name}", timeout=0.2, max_retries=5)
     rx_buffer = [""]
 
     # Switch ("sw") sends are queued and worked off one at a time by a single background thread,
@@ -132,6 +137,21 @@ def main():
     stm32.on_debug_log = on_serial_debug_log
     stm32.on_disconnect = on_serial_disconnect
 
+    # The console's clock follows this computer's: set as soon as the app connects, then every 10 minutes
+    # (it drifts a little, and a console that restarted has none until it's set). A missed acknowledgement
+    # isn't worth the "no connection" popup: it's simply tried again next time.
+    CLOCK_SYNC_S = 600
+    clock_sync_now = threading.Event()
+
+    def clock_sync_worker():
+        while True:
+            clock_sync_now.wait(CLOCK_SYNC_S)
+            clock_sync_now.clear()
+            if stm32.is_connected:
+                stm32.send_time(wait_ack=True)
+
+    threading.Thread(target=clock_sync_worker, daemon=True).start()
+
     # Define handlers for UI events
     def handle_connect(port: str, baud: int):
         if not port.strip():
@@ -145,6 +165,8 @@ def main():
         success, msg = stm32.connect(port=port, baudrate=baud)
         app_state.set_stm32_connected(success)
         app_state.update_status(f"Status: {msg}")
+        if success:
+            clock_sync_now.set()  # the console's clock, straight away
 
     def handle_knob_change(channel: int, ctrl_id: int, value: float, minimum: float, maximum: float, is_final: bool = False):
         knob_value = knob_value_to_uint16(value, minimum, maximum)

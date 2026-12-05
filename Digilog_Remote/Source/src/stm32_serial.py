@@ -1,3 +1,4 @@
+import datetime
 import sys
 import time
 import re
@@ -262,6 +263,15 @@ class STM32Serial:
             return self.send_with_ack(data, timeout=timeout, max_retries=max_retries)
         return self.send(data)
 
+    def send_time(self, when: Optional[datetime.datetime] = None, wait_ack: bool = True,
+                  timeout: float = 0.2, max_retries: int = 5) -> tuple[bool, str, int]:
+        """Set the console's clock (it names mixes and dates their files): this computer's local time,
+        as "time YYYY-MM-DD HH:MM:SS"."""
+        data = (when or datetime.datetime.now()).strftime("time %Y-%m-%d %H:%M:%S")
+        if wait_ack:
+            return self.send_with_ack(data, timeout=timeout, max_retries=max_retries)
+        return self.send(data)
+
     def send_with_ack(self, data: str, timeout: float = 0.1, max_retries: int = 5) -> tuple[bool, str, int]:
         """
         Send a string command and wait for a matching "$ack <data>^" reply from the STM32,
@@ -380,6 +390,8 @@ class STM32Serial:
                                cancel: Optional[threading.Event] = None) -> tuple[bool, str]:
         """Send a bucket firmware image (.bin) to the master, which keeps it on its SD card as BUCKET.BIN;
         UPDATE on the master's screen then installs it on the buckets. Runs in the caller's thread."""
+        if not self.is_connected:  # the port itself (the app's "connected" flag also drops after one missed ack)
+            return False, "Not connected: open the Connect window and connect to the console first."
         try:
             with open(path, "rb") as f:
                 data = f.read()

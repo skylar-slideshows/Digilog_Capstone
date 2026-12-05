@@ -298,15 +298,15 @@ static void update_input_select_button (SemaphoreHandle_t *vals_mutex, channel_c
         return;
     }
 
-    // Cycles in the order the LEDs are laid out on the board: line, mic, hi-z
+    // Line (the middle LED) first, then one step right to Hi-Z, then round to Mic (the left one), then Line again
     xSemaphoreTake(*vals_mutex, portMAX_DELAY);
     switch (vals->input_type_selection)
     {
     case LINE_INPUT:
-        vals->input_type_selection = MIC_INPUT;
-        break;
-    case MIC_INPUT:
         vals->input_type_selection = HIZ_INPUT;
+        break;
+    case HIZ_INPUT:
+        vals->input_type_selection = MIC_INPUT;
         break;
     default:
         vals->input_type_selection = LINE_INPUT;
@@ -324,7 +324,7 @@ static const uint8_t INPUT_CYCLE_BUTTON_LEDS[CHANNELS] = {4, 12, 22, 30};
 static led_device_t *s_input_cycle_led[CHANNELS];
 
 static const uint8_t INPUT_SELECT_LEDS[CHANNELS][3] = {
-    {1, 2, 3}, // line, mic, hi-z
+    {1, 2, 3}, // right to left on the panel (MIC, LINE, HI-Z from the left): hi-z, line, mic
     {9, 10, 11},
     {19, 20, 21},
     {27, 28, 29}
@@ -367,9 +367,9 @@ void init_button_controls (uint8_t channel, channel_control_io_t *io)
 
     io->input_selection.input_select_button = BUTTONS[0];
     io->input_selection.input_select_button.bus = bus;
-    io->input_selection.line_input_led = led_device_at(INPUT_SELECT_LEDS[channel][0]);
-    io->input_selection.mic_input_led = led_device_at(INPUT_SELECT_LEDS[channel][1]);
-    io->input_selection.hiz_input_led = led_device_at(INPUT_SELECT_LEDS[channel][2]);
+    io->input_selection.hiz_input_led = led_device_at(INPUT_SELECT_LEDS[channel][0]);  // right
+    io->input_selection.line_input_led = led_device_at(INPUT_SELECT_LEDS[channel][1]); // middle
+    io->input_selection.mic_input_led = led_device_at(INPUT_SELECT_LEDS[channel][2]);  // left
     s_input_cycle_led[channel] = led_device_at(INPUT_CYCLE_BUTTON_LEDS[channel]);
 
     io->phase_flip_button.button = BUTTONS[1];

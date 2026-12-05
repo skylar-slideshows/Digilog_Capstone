@@ -13,6 +13,7 @@
 #define REMOTE_CMD_HANDLER_H
 
 #include <stdint.h>
+#include <stddef.h>
 #include <stdbool.h>
 
 #define CMD_MAX 1024 // max command length bytes
@@ -33,6 +34,7 @@ typedef enum
     CMD_MD,       // mass data command
     CMD_TIME,     // the app's clock, "time YYYY-MM-DD HH:MM:SS": sets the master's (mix titles, file dates)
     CMD_FW,       // bucket firmware from the app onto the SD card (FreeRTOS_apps/bucket_fw.h); its own replies
+    CMD_NAME,     // a name typed in the app, answering "$askname": "name <token> <name>" (display/ui_mixes.c)
     CMD_COUNT,
     CMD_UNKNOWN = 0xFF
 } cmd_verb_t;
@@ -58,6 +60,16 @@ typedef struct
  ----------------------------------------------------------------------------------
 */
 void remote_cmd_init (void);
+
+/** Asks the remote app for a name: "$askname <token> <kind> <current>^", kind "new" (a new mix), "mix" or
+ *  "version". It answers "%name <token> <name>%" (nothing if cancelled). */
+void remote_ask_name (uint32_t token, const char *kind, const char *current);
+
+/** The app's latest answer, once: true with its token and the name as typed */
+bool remote_name_take (uint32_t *token, char *name, size_t size);
+
+/** The remote app has the USB serial port open */
+bool remote_app_connected (void);
 
 
 /**

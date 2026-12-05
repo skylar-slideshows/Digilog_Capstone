@@ -526,11 +526,6 @@ void bucket_fw_progress (bucket_fw_progress_t *out)
     out->finished = u.finished;
 }
 
-bool bucket_fw_busy (void)
-{
-    return u.phase != BUCKET_FW_IDLE || s_up.open;
-}
-
 /*=============================== THE LINK TASK ================================*/
 
 static void set_phase (bucket_fw_phase_t ph)

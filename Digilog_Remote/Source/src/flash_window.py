@@ -297,6 +297,8 @@ def _run_bucket_upload(path):
         ok, msg = False, f"Error: {e}"
     finally:
         _bucket_cancel = None
+        if ok:
+            app_state.set_stm32_connected(True)  # it plainly answers
         if dpg.does_item_exist("bucket_fw_send_button"):
             dpg.configure_item("bucket_fw_send_button", enabled=True, label="Send to console")
         if dpg.does_item_exist("bucket_fw_cancel_button"):
@@ -309,9 +311,8 @@ def send_bucket_fw_callback(sender=None, app_data=None):
     if not path:
         _bucket_set_status("Choose the bucket's .bin first (its build folder: BucketController.bin).", _ERROR_COLOR)
         return
-    if not app_state.stm32_connected:
-        _bucket_set_status("Connect to the console first.", _ERROR_COLOR)
-        return
+    # (not app_state.stm32_connected: it also drops after one missed acknowledgement, with the port still open;
+    # the upload checks the port itself, and its first request shows whether the console answers)
     if app_state.bucket_firmware_upload is None:
         _bucket_set_status("Not available.", _ERROR_COLOR)
         return

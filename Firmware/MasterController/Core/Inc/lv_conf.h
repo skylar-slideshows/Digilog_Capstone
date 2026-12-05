@@ -162,7 +162,7 @@
 #define LV_COLOR_MIX_ROUND_OFS 0
 
 /** Default display refresh, input device read and animation step period. */
-#define LV_DEF_REFR_PERIOD 33
+#define LV_DEF_REFR_PERIOD 15 /* Digilog: the screen follows the knob quickly; costs nothing while nothing changes */
 
 /** Used to initialize default sizes such as widget sizes and style paddings. */
 #define LV_DPI_DEF 170
@@ -249,7 +249,7 @@
 #define LV_DRAW_SW_SUPPORT_RGB565A8 0
 
 /** RGB888 */
-#define LV_DRAW_SW_SUPPORT_RGB888 1
+#define LV_DRAW_SW_SUPPORT_RGB888 0 /* Digilog: nothing is 24-bit */
 
 /** XRGB8888 */
 #define LV_DRAW_SW_SUPPORT_XRGB8888 0

@@ -2,6 +2,7 @@
 handler plumbing, and persistence. Every window module reads/writes through this
 module instead of importing each other, which keeps the window modules decoupled."""
 
+import threading
 import time
 from pathlib import Path
 
@@ -64,6 +65,52 @@ def set_stm32_connected(value: bool):
     stm32_connected = value
     for hook in _connection_change_hooks:
         hook(value)
+
+
+# The console asking for a name ("$askname <token> <kind> <current>^"): the answer goes back as
+# "name <token> <name>" through name_answer_handler (run.py sets it; it sends in the background)
+name_answer_handler = None
+_name_request = {"token": 0, "kind": ""}
+_NAME_PROMPTS = {
+    "new": "Name for the new mix:",
+    "mix": "New name for this mix (all its versions):",
+    "version": "Name for this version (it replaces the whole name shown):",
+}
+
+
+def clean_mix_name(text: str) -> str:
+    """As the console keeps names (mix_file_clean_name): plain printable ASCII without quotes, \\ % $ ^ #,
+    trimmed, at most 24 characters."""
+    kept = "".join(c for c in text if " " <= c <= "~" and c not in "\"\\%$^#")
+    return " ".join(kept.split())[:24].strip()
+
+
+def show_name_popup(token: int, kind: str, current: str):
+    """Asks for a name the console wants (any thread)."""
+    _name_request["token"] = token
+    _name_request["kind"] = kind
+    if not dpg.does_item_exist("name_popup"):
+        return
+    dpg.set_value("name_popup_prompt", _NAME_PROMPTS.get(kind, "Name:"))
+    dpg.set_value("name_popup_input", clean_mix_name(current))
+    width, height = 380, 150
+    x = max(0, (dpg.get_viewport_client_width() - width) // 2)
+    y = max(0, (dpg.get_viewport_client_height() - height) // 2)
+    dpg.configure_item("name_popup", pos=(x, y), show=True)
+    dpg.focus_item("name_popup_input")
+
+
+def answer_name_popup(ok: bool):
+    """OK (or Enter): the name goes to the console; Cancel: nothing (the console keeps the name it has)."""
+    dpg.hide_item("name_popup")
+    token = _name_request["token"]
+    _name_request["token"] = 0
+    if not ok or not token or name_answer_handler is None:
+        return
+    name = clean_mix_name(dpg.get_value("name_popup_input") or "")
+    if not name and _name_request["kind"] != "version":  # a mix needs a name; a version may go back to none
+        return
+    threading.Thread(target=name_answer_handler, args=(token, name), daemon=True).start()
 
 
 def show_no_connection_popup():

@@ -34,16 +34,32 @@
 // it's drawn, so a part of the screen redrawn on its own always matches the rest.
 #define UI_BRIGHTEN_PERCENT 125U
 
-// The screens are mounted upside down relative to the panel's own orientation, so everything is turned
-// 180 degrees. Turned, the 240 visible rows are rows 80-319 of the panel's 320-row memory, so every row
-// address gets ROW_OFFSET added. Set DISPLAY_FLIP_180 to 0 to undo.
-#define DISPLAY_FLIP_180 1
-#if DISPLAY_FLIP_180
+// How the picture sits on the screens: CONFIG.h DISPLAY_TURN, turned that far right (clockwise) from how it was
+// first set up (the panels are mounted upside down relative to their own orientation). The panel's memory is 240
+// columns x 320 rows and the glass shows 240 x 240 of it, so some turns put the window 80 further along: on the row
+// address, or with rows and columns exchanged (MV) on the column address. All four checked on a model of the
+// ST7789's addressing.
+#ifndef DISPLAY_TURN
+#define DISPLAY_TURN 0
+#endif
+#if DISPLAY_TURN == 0 // as first set up: the panel's own picture turned 180 degrees
 #define PANEL_ORIENTATION (ST7789_ORDER_PAGE_BOTTOM_TO_TOP | ST7789_ORDER_COLUMN_RIGHT_TO_LEFT | ST7789_ORDER_COLOR_RGB)
+#define COL_OFFSET 0U
 #define ROW_OFFSET 80U
-#else
-#define PANEL_ORIENTATION ST7789_ORDER_COLOR_RGB
+#elif DISPLAY_TURN == 90
+#define PANEL_ORIENTATION (ST7789_ORDER_PAGE_BOTTOM_TO_TOP | ST7789_ORDER_PAGE_COLUMN_REVERSE | ST7789_ORDER_COLOR_RGB)
+#define COL_OFFSET 80U
 #define ROW_OFFSET 0U
+#elif DISPLAY_TURN == 180 // the panel's own orientation
+#define PANEL_ORIENTATION ST7789_ORDER_COLOR_RGB
+#define COL_OFFSET 0U
+#define ROW_OFFSET 0U
+#elif DISPLAY_TURN == 270
+#define PANEL_ORIENTATION (ST7789_ORDER_COLUMN_RIGHT_TO_LEFT | ST7789_ORDER_PAGE_COLUMN_REVERSE | ST7789_ORDER_COLOR_RGB)
+#define COL_OFFSET 0U
+#define ROW_OFFSET 0U
+#else
+#error "DISPLAY_TURN (CONFIG.h) must be 0, 90, 180 or 270"
 #endif
 
 #ifndef DISP_FMC_BASE
@@ -310,7 +326,7 @@ uint8_t displays_draw_image (uint8_t display, uint16_t x, uint16_t y, const disp
 
     lock();
     select_display(display);
-    uint8_t res = st7789_set_column_address(&s_st7789, x, x + image->width - 1U);
+    uint8_t res = st7789_set_column_address(&s_st7789, (uint16_t)(x + COL_OFFSET), (uint16_t)(x + image->width - 1U + COL_OFFSET));
     res |= st7789_set_row_address(&s_st7789, (uint16_t)(y + ROW_OFFSET), (uint16_t)(y + image->height - 1U + ROW_OFFSET));
     for (uint8_t first = 1; remaining > 0 && res == 0; first = 0)
     {
@@ -380,7 +396,7 @@ uint8_t displays_draw_region (uint8_t display, const ui_region_t *region)
 
     lock();
     select_display(display);
-    uint8_t res = st7789_set_column_address(&s_st7789, (uint16_t)region->x0, (uint16_t)region->x1);
+    uint8_t res = st7789_set_column_address(&s_st7789, (uint16_t)((uint16_t)region->x0 + COL_OFFSET), (uint16_t)((uint16_t)region->x1 + COL_OFFSET));
     res |= st7789_set_row_address(&s_st7789, (uint16_t)((uint16_t)region->y0 + ROW_OFFSET), (uint16_t)((uint16_t)region->y1 + ROW_OFFSET));
 
     uint32_t used = 0;

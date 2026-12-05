@@ -59,6 +59,12 @@ typedef enum
     AUTO_WAIT_SAVING,   //!< the last pass is still being written to the card
 } auto_wait_t;
 
+/** False for the input section's settings (input type, phase, +48V, HPF): never recorded or played back */
+bool automation_lane_automated (uint16_t channel, uint8_t lane);
+
+/** True once after a pass has been written into the mix (mix_file.c then saves its "(automation)" version) */
+bool automation_take_pass_written (void);
+
 /** Call once before the tasks start */
 void automation_init (void);
 

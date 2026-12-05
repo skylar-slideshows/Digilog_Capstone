@@ -11,7 +11,7 @@
 #include "display/ui_mixes.h"
 #include "mix/mix_file.h"
 #include "FreeRTOS_apps/bucket_link.h"
-#include "FreeRTOS_apps/daw_control.h"
+#include "FreeRTOS_apps/remote_cmd_handler.h"
 #include "mix/automation.h"
 #include "mix/master_fader.h"
 #include "control_integration/control_interface.h"
@@ -35,6 +35,7 @@
 #define LIST_W    (MF_X - 16 - LIST_X)
 #define ROW_H     40
 #define ROWS      9
+#define ROW_TEXT  72 // a row's text: "<mix> (<saved>) (autosave)" at most
 #define KEY_W     196
 #define KEY_H     52
 #define KEY_Y     (SCREEN_H - KEY_H - 8)
@@ -65,7 +66,7 @@ static const int16_t KEY_CX[SCREEN_BUTTONS] = {102, 367, 658, 922};
 typedef enum
 {
     MODE_BROWSE,
-    MODE_CHOSEN,
+    MODE_VERSIONS,        // a mix's versions, the newest first: BACK, LOAD, RENAME, DELETE
     MODE_CONFIRM_DELETE,
     MODE_CONFIRM_FORMAT,
     MODE_MASTER,          // MASTER soft key on: the knob sets the master fader
@@ -75,28 +76,51 @@ typedef enum
 
 static struct
 {
-    char names[MIX_LIST_MAX][MIX_NAME_MAX + 1];
+    mix_entry_t list[MIX_LIST_MAX];    // every version on the card, the newest first
     uint16_t count, cursor, top;
+    uint8_t group_first[MIX_LIST_MAX]; // each mix: its newest version (an index into list), the newest mixes first
+    uint8_t group_count[MIX_LIST_MAX]; // ...and how many versions it has
+    uint16_t groups;
+    char open_mix[MIX_TITLE_MAX + 1];  // the mix whose versions are shown
+    uint16_t main_cursor, main_top;    // the MIXES page's place, kept while a mix is open
+    char title_text[MIX_TITLE_MAX + 1];
+    struct
+    {
+        uint32_t token;                // 0: not asking
+        uint8_t kind;                  // ASK_NEW, ASK_MIX, ASK_VERSION
+        char target[MIX_NAME_MAX + 1]; // the mix (ASK_NEW, ASK_MIX) or the version's file
+    } ask;
+    uint32_t ask_seq;
     ui_mode_t mode;
     mix_result_t card;
     TickType_t last_mount_try, msg_until;
     uint32_t clock_shown; // seconds of the clock last drawn
     int8_t box_status[BUCKET_COUNT];
 
-    lv_obj_t *row[ROWS], *empty, *clock, *card_label, *msg, *timecode, *auto_rec;
-    char tc_text[24];       // the timecode last drawn
+    lv_obj_t *row[ROWS], *empty, *clock, *card_label, *msg, *auto_rec, *title;
     uint32_t moves_shown;   // the automation count last drawn
     int8_t wait_shown;      // why AUTO REC was waiting, as last drawn
     uint32_t autosaves;     // autosaves announced
     int8_t rec_shown;       // AUTO REC as last drawn (and its flash)
     lv_obj_t *key[SCREEN_BUTTONS];
+
+    // What the rows, soft keys and card line show now: only what changes is set again, because LVGL redraws a
+    // label whenever its text is set, even to the same text (a knob turn used to redraw every row)
+    char row_text[ROWS][ROW_TEXT];
+    uint32_t row_colour[ROWS];        // the cursor's colour, or 0: the row style's own
+    int8_t row_on[ROWS];              // -1: not set yet
+    const char *empty_text;
+    int8_t empty_on;
+    const char *key_text[SCREEN_BUTTONS];
+    uint8_t key_flash;
+    bool keys_known;
+    char card_text[128];
     lv_obj_t *box[BUCKET_COUNT];
 
     // the master fader's column: as last drawn
     lv_obj_t *mf_box, *mf_cap, *mf_value, *mf_title;
     int32_t mf_shown_p;     // -1: not drawn yet
     int8_t mf_shown_look;   // 0 normal, 1 the knob sets it, plus 2 while flashing red
-    uint32_t at_max_shown;  // channels at their maximum, as last printed
 
     // bucket firmware (FreeRTOS_apps/bucket_fw.h)
     bucket_fw_info_t fw;              // the file the UPDATE screen offers
@@ -179,20 +203,11 @@ static lv_obj_t *label_at (lv_obj_t *parent, lv_style_t *style, int32_t x, int32
     return l;
 }
 
-/** "14-05-33.DGL" -> "14-05-33" */
-static void display_name (const char *file, char *out, size_t size)
-{
-    strncpy(out, file, size - 1U);
-    out[size - 1U] = '\0';
-    char *dot = strrchr(out, '.');
-    if (dot != NULL) *dot = '\0';
-}
 
 static void message (const char *t)
 {
     lv_label_set_text(s.msg, t);
     s.msg_until = xTaskGetTickCount() + pdMS_TO_TICKS(MSG_MS);
-    if (t[0] != '\0') printf("\r\nScreen message: %s\r\n", t);
 }
 
 static lv_color_t status_colour (bucket_status_t st)
@@ -208,37 +223,173 @@ static lv_color_t status_colour (bucket_status_t st)
 
 /*=============================== DRAWING ================================*/
 
+/*=============================== MIXES AND VERSIONS ================================*/
+
+enum { ASK_NEW = 1, ASK_MIX, ASK_VERSION };
+
+static bool on_versions (void)
+{
+    return s.mode == MODE_VERSIONS || s.mode == MODE_CONFIRM_DELETE;
+}
+
+/** The MIXES page: each mix once, the one with the newest version first */
+static void make_groups (void)
+{
+    s.groups = 0;
+    for (uint16_t i = 0; i < s.count; i++)
+    {
+        uint16_t g = 0;
+        while (g < s.groups && strcmp(s.list[s.group_first[g]].mix, s.list[i].mix) != 0) g++;
+        if (g == s.groups)
+        {
+            s.group_first[g] = (uint8_t)i;
+            s.group_count[g] = 0;
+            s.groups++;
+        }
+        s.group_count[g]++;
+    }
+}
+
+/** The open mix's row-th version (an index into list), or -1 */
+static int16_t version_entry (uint16_t row)
+{
+    for (uint16_t i = 0; i < s.count; i++)
+    {
+        if (strcmp(s.list[i].mix, s.open_mix) != 0) continue;
+        if (row == 0U) return (int16_t)i;
+        row--;
+    }
+    return -1;
+}
+
+static uint16_t version_count (void)
+{
+    uint16_t n = 0;
+    for (uint16_t i = 0; i < s.count; i++) if (strcmp(s.list[i].mix, s.open_mix) == 0) n++;
+    return n;
+}
+
+/** Rows on the page: the MIXES page has "+ New mix" first */
+static uint16_t rows_now (void)
+{
+    if (on_versions()) return version_count();
+    return s.card == MIX_OK ? (uint16_t)(1U + s.groups) : 0U;
+}
+
+/** A version as listed: its own name, or "<mix> (<saved>)", " (autosave)" after an autosave's */
+static void version_text (const mix_entry_t *e, char *out, size_t size)
+{
+    if (e->title[0] != '\0')
+    {
+        snprintf(out, size, "%s", e->title);
+        return;
+    }
+    char when[24];
+    mix_file_time_text(e->saved, when, sizeof(when));
+    snprintf(out, size, "%s (%s)%s", e->mix, when, e->autosave ? " (autosave)" : (e->automation ? " (automation)" : ""));
+}
+
+/** A file as listed (it may not be in the list: then its file name) */
+static void file_text (const char *file, char *out, size_t size)
+{
+    for (uint16_t i = 0; i < s.count; i++)
+    {
+        if (strcmp(s.list[i].file, file) == 0)
+        {
+            version_text(&s.list[i], out, size);
+            return;
+        }
+    }
+    snprintf(out, size, "%s", file);
+}
+
+static void row_text_for (uint16_t row, char *out, size_t size)
+{
+    if (on_versions())
+    {
+        const int16_t i = version_entry(row);
+        if (i >= 0) version_text(&s.list[i], out, size);
+        else out[0] = '\0';
+        return;
+    }
+    if (row == 0U)
+    {
+        snprintf(out, size, "+ New mix");
+        return;
+    }
+    const uint16_t g = (uint16_t)(row - 1U);
+    snprintf(out, size, "%s   (%u version%s)", s.list[s.group_first[g]].mix, (unsigned)s.group_count[g], s.group_count[g] == 1U ? "" : "s");
+}
+
+/** The mixes page row of a mix (0 if it isn't there) */
+static uint16_t row_of_mix (const char *mix)
+{
+    for (uint16_t g = 0; g < s.groups; g++) if (strcmp(s.list[s.group_first[g]].mix, mix) == 0) return (uint16_t)(g + 1U);
+    return 0;
+}
+
+/** "MIXES", or the open mix's name; the clock and AUTO REC follow it */
+static void draw_title (void)
+{
+    const char *t = on_versions() ? s.open_mix : "MIXES";
+    if (strcmp(t, s.title_text) == 0) return;
+    snprintf(s.title_text, sizeof(s.title_text), "%s", t);
+    lv_label_set_text(s.title, t);
+    lv_obj_update_layout(s.title);
+    lv_obj_align_to(s.clock, s.title, LV_ALIGN_OUT_RIGHT_MID, 32, 0);
+    lv_obj_update_layout(s.clock);
+    lv_obj_align_to(s.auto_rec, s.clock, LV_ALIGN_OUT_RIGHT_MID, 32, 0);
+}
+
 static void draw_list (void)
 {
+    const uint16_t rows = rows_now();
     // keep the cursor in view
     if (s.cursor < s.top) s.top = s.cursor;
     if (s.cursor >= s.top + ROWS) s.top = (uint16_t)(s.cursor - ROWS + 1U);
+    if (s.top + ROWS > rows) s.top = rows > ROWS ? (uint16_t)(rows - ROWS) : 0U;
 
     for (uint16_t i = 0; i < ROWS; i++)
     {
         const uint16_t idx = (uint16_t)(s.top + i);
-        if (idx >= s.count)
+        const int8_t on = idx < rows ? 1 : 0;
+        if (on != s.row_on[i])
         {
-            lv_obj_set_hidden(s.row[i], true);
-            continue;
+            lv_obj_set_hidden(s.row[i], on == 0);
+            s.row_on[i] = on;
         }
-        lv_obj_set_hidden(s.row[i], false);
-        char name[MIX_NAME_MAX + 1];
-        display_name(s.names[idx], name, sizeof(name));
-        lv_label_set_text(s.row[i], name);
-
+        if (on == 0) continue;
+        char text[ROW_TEXT];
+        row_text_for(idx, text, sizeof(text));
+        if (strcmp(text, s.row_text[i]) != 0)
+        {
+            lv_label_set_text(s.row[i], text);
+            memcpy(s.row_text[i], text, sizeof(text));
+        }
         // the cursor's row: its own colour (one local style); the others: the row style's
-        if (idx == s.cursor)
+        const uint32_t c = idx != s.cursor ? 0U : (s.mode == MODE_MASTER ? C_KEY : (s.mode == MODE_CONFIRM_DELETE ? C_CHOSEN : C_CURSOR));
+        if (c != s.row_colour[i])
         {
-            const uint32_t c = s.mode == MODE_BROWSE ? C_CURSOR : (s.mode == MODE_MASTER ? C_KEY : C_CHOSEN);
-            lv_obj_set_style_bg_color(s.row[i], lv_color_hex(c), 0);
+            if (c != 0U) lv_obj_set_style_bg_color(s.row[i], lv_color_hex(c), 0);
+            else lv_obj_remove_local_style_prop(s.row[i], LV_STYLE_BG_COLOR, 0);
+            s.row_colour[i] = c;
         }
-        else lv_obj_remove_local_style_prop(s.row[i], LV_STYLE_BG_COLOR, 0);
     }
 
-    if (s.card != MIX_OK) lv_label_set_text(s.empty, mix_file_result_text(s.card));
-    else lv_label_set_text(s.empty, "No mixes on the card yet: SAVE NEW saves the current one");
-    lv_obj_set_hidden(s.empty, s.count != 0U);
+    // a card that can't be used: why, where the list would be
+    const char *empty = s.card != MIX_OK ? mix_file_result_text(s.card) : "";
+    if (empty != s.empty_text)
+    {
+        lv_label_set_text(s.empty, empty);
+        s.empty_text = empty;
+    }
+    const int8_t empty_on = s.card != MIX_OK ? 1 : 0;
+    if (empty_on != s.empty_on)
+    {
+        lv_obj_set_hidden(s.empty, empty_on == 0);
+        s.empty_on = empty_on;
+    }
+    draw_title();
 }
 
 /** What each soft key is in the current mode ("" for none), and which buttons are lit or flash */
@@ -249,10 +400,19 @@ static void keys_for_mode (const char *label[SCREEN_BUTTONS], uint8_t *on_mask, 
     switch (s.mode)
     {
         case MODE_BROWSE:
-            if (s.card == MIX_OK) { label[0] = "SAVE NEW"; on = 0x1; }
-            else if (s.card == MIX_NOT_FORMATTED) { label[3] = "FORMAT"; on = 0x8; }
-            label[2] = "MASTER"; // the knob to the master fader
-            if (s.card == MIX_OK) label[1] = "UPDATE"; // bucket firmware from the card
+            if (s.card == MIX_OK)
+            {
+                label[0] = "SAVE NEW"; // on "+ New mix": a new mix; on a mix: a new version of it
+                label[1] = "UPDATE";   // bucket firmware from the card
+                if (s.cursor > 0U && s.cursor <= s.groups) label[2] = "RENAME"; // the mix under the cursor
+                label[3] = "MASTER";   // the knob to the master fader
+                on = 0x1;
+            }
+            else
+            {
+                label[2] = "MASTER";
+                if (s.card == MIX_NOT_FORMATTED) { label[3] = "FORMAT"; on = 0x8; }
+            }
             break;
         case MODE_CONFIRM_UPDATE:
             label[1] = "UPDATE"; label[3] = "CANCEL";
@@ -262,17 +422,18 @@ static void keys_for_mode (const char *label[SCREEN_BUTTONS], uint8_t *on_mask, 
             label[3] = "CANCEL";
             on = 0x8;
             break;
-        case MODE_MASTER:
-            label[2] = "MASTER"; label[3] = "0 dB";
+        case MODE_MASTER: // MASTER where it was pressed, 0 dB beside it
+            label[s.card == MIX_OK ? 3 : 2] = "MASTER";
+            label[s.card == MIX_OK ? 2 : 3] = "0 dB";
             on = 0x4 | 0x8;
             break;
-        case MODE_CHOSEN:
-            label[0] = "LOAD"; label[1] = "DELETE"; label[3] = "CANCEL";
-            flash = 0x1 | 0x2 | 0x8;
+        case MODE_VERSIONS:
+            label[0] = "BACK"; label[1] = "LOAD"; label[2] = "RENAME"; label[3] = "DELETE";
+            on = 0x2;
             break;
         case MODE_CONFIRM_DELETE:
-            label[1] = "DELETE"; label[3] = "CANCEL";
-            flash = 0x2; on = 0x8;
+            label[0] = "CANCEL"; label[3] = "DELETE";
+            flash = 0x8; on = 0x1;
             break;
         case MODE_CONFIRM_FORMAT:
             label[0] = "CANCEL"; label[3] = "FORMAT";
@@ -291,19 +452,30 @@ static void draw_keys (void)
     keys_for_mode(label, &on, &flash);
     for (uint8_t k = 0; k < SCREEN_BUTTONS; k++)
     {
-        lv_label_set_text(s.key[k], label[k]);
-        lv_obj_set_hidden(s.key[k], label[k][0] == '\0');
-        if (((flash >> k) & 1U) != 0U) lv_obj_set_style_bg_color(s.key[k], lv_color_hex(C_CHOSEN), 0); // offered
-        else lv_obj_remove_local_style_prop(s.key[k], LV_STYLE_BG_COLOR, 0);
+        if (!s.keys_known || strcmp(label[k], s.key_text[k]) != 0)
+        {
+            lv_label_set_text(s.key[k], label[k]);
+            lv_obj_set_hidden(s.key[k], label[k][0] == '\0');
+            s.key_text[k] = label[k];
+        }
+        const uint8_t bit = (uint8_t)(1U << k);
+        if (!s.keys_known || ((flash ^ s.key_flash) & bit) != 0U)
+        {
+            if ((flash & bit) != 0U) lv_obj_set_style_bg_color(s.key[k], lv_color_hex(C_CHOSEN), 0); // offered
+            else lv_obj_remove_local_style_prop(s.key[k], LV_STYLE_BG_COLOR, 0);
+        }
     }
-    control_set_screen_leds(on, flash);
+    s.key_flash = flash;
+    s.keys_known = true;
+    control_set_screen_leds(on, flash); // (the alert box sets the lights too: always restored here)
 }
 
 static void draw_card_line (void)
 {
     char t[128];
     int n;
-    if (s.card == MIX_OK) n = snprintf(t, sizeof(t), "SD card: %u mix%s", (unsigned)s.count, s.count == 1U ? "" : "es");
+    if (s.card == MIX_OK) n = snprintf(t, sizeof(t), "SD card: %u mix%s, %u version%s", (unsigned)s.groups, s.groups == 1U ? "" : "es",
+                                       (unsigned)s.count, s.count == 1U ? "" : "s");
     else n = snprintf(t, sizeof(t), "%s", mix_file_result_text(s.card));
     const uint32_t moves = automation_event_count();
     if (n > 0 && (size_t)n < sizeof(t))
@@ -318,69 +490,19 @@ static void draw_card_line (void)
         }
         snprintf(t + n, sizeof(t) - (size_t)n, "     Automation: %lu moves%s", (unsigned long)moves, note);
     }
-    lv_label_set_text(s.card_label, t);
+    if (strcmp(t, s.card_text) != 0)
+    {
+        lv_label_set_text(s.card_label, t);
+        memcpy(s.card_text, t, sizeof(t));
+    }
     s.moves_shown = moves;
     s.wait_shown = (int8_t)automation_waiting();
 }
-
-/**
- * The screen as text on the log UART (USART2), so the mixes can be used without the screen: every mix on
- * its own line, the one the knob is on in [ ], and what the four buttons under the screen do right now
- * (1 is the leftmost). Printed whenever any of that changes.
- */
-static void print_screen (void)
-{
-    static const struct { const char *key, *says; } SAYS[] = {
-        {"SAVE NEW", "Save new mix"}, {"LOAD", "Load mix"}, {"DELETE", "Delete"}, {"CANCEL", "Cancel"}, {"FORMAT", "Format SD card"},
-        {"MASTER", "Master fader"}, {"0 dB", "Master fader to 0 dB"}, {"UPDATE", "Update bucket firmware"},
-    };
-    printf("\r\n==== MIXES ====\r\n");
-    if (s.card != MIX_OK) printf("  %s\r\n", mix_file_result_text(s.card));
-    else if (s.count == 0U) printf("  (no mixes on the card yet)\r\n");
-    for (uint16_t i = 0; i < s.count; i++)
-    {
-        char name[MIX_NAME_MAX + 1];
-        display_name(s.names[i], name, sizeof(name));
-        if (i != s.cursor) printf("  %s\r\n", name);
-        else printf("[ %s ]%s\r\n", name, (s.mode == MODE_CHOSEN || s.mode == MODE_CONFIRM_DELETE) ? "   <- chosen" : "");
-    }
-    if (s.alert_shown)
-    {
-        printf("ALERT: %s\r\n", s.alert_shown_text);
-        printf("Buttons: any of 1-4 to acknowledge%s\r\n", s.alert_waiting_shown > 1U ? " (more alerts waiting)" : "");
-        return;
-    }
-    {
-        char mf[16];
-        master_fader_text(master_fader_get(), mf, sizeof(mf));
-        printf("Master fader: %s%s\r\n", mf, s.mode == MODE_MASTER ? "   <- the knob sets it" : "");
-    }
-    const char *label[SCREEN_BUTTONS];
-    uint8_t on, flash;
-    keys_for_mode(label, &on, &flash);
-    printf("Buttons:");
-    for (uint8_t k = 0; k < SCREEN_BUTTONS; k++)
-    {
-        const char *says = "-";
-        for (uint8_t i = 0; i < sizeof(SAYS) / sizeof(SAYS[0]); i++) if (strcmp(label[k], SAYS[i].key) == 0) says = SAYS[i].says;
-        printf("  %u. %s", (unsigned)(k + 1U), says);
-    }
-    printf("\r\n");
-    if (s.mode == MODE_BROWSE) printf("Knob: turn to move the [ ], press to choose that mix\r\n");
-    else if (s.mode == MODE_CONFIRM_DELETE) printf("Press 2 again to delete it; knob: back\r\n");
-    else if (s.mode == MODE_CONFIRM_FORMAT) printf("Press 4 again to format the card (everything on it is lost)\r\n");
-    else if (s.mode == MODE_CONFIRM_UPDATE) printf("Press 2 (UPDATE) again to update them; 4 or the knob: no\r\n");
-    else if (s.mode == MODE_UPDATING) printf("Bucket firmware going over: 4 (CANCEL) stops it (that bucket keeps its old firmware)\r\n");
-    else if (s.mode == MODE_MASTER) printf("Knob: master fader, 0.5 dB a click (0.1 dB with CTRL held); press it or 3: back to the mixes\r\n");
-    else printf("Knob: turn or press to go back\r\n");
-}
-
 static void redraw (void)
 {
     draw_list();
     draw_keys();
     draw_card_line();
-    print_screen();
 }
 
 /** The alert overlay: shows the oldest alert waiting, or goes away when there's none */
@@ -401,7 +523,6 @@ static void show_alert (const char *text, uint8_t waiting)
     else lv_label_set_text(s.alert_hint, "Press any button under the screen to continue");
     lv_obj_set_hidden(s.alert_box, false);
     control_set_screen_leds(0, 0x0F); // all four flash: any of them
-    print_screen();
 }
 
 
@@ -409,8 +530,16 @@ static void show_alert (const char *text, uint8_t waiting)
 
 static void reread_list (void)
 {
-    s.count = (s.card == MIX_OK) ? mix_file_list(s.names, MIX_LIST_MAX) : 0U;
-    if (s.cursor >= s.count) s.cursor = s.count ? (uint16_t)(s.count - 1U) : 0U;
+    s.count = (s.card == MIX_OK) ? mix_file_list(s.list, MIX_LIST_MAX) : 0U;
+    make_groups();
+    if (on_versions() && version_count() == 0U) // its last version went: back to the mixes
+    {
+        s.mode = MODE_BROWSE;
+        s.cursor = s.main_cursor;
+        s.top = s.main_top;
+    }
+    const uint16_t rows = rows_now();
+    if (s.cursor >= rows) s.cursor = rows ? (uint16_t)(rows - 1U) : 0U;
 }
 
 static void try_mount (void)
@@ -432,11 +561,27 @@ static void busy (const char *t)
 
 /*=============================== ACTIONS ================================*/
 
+/** Asks the remote app for a name (false if it isn't connected) */
+static bool ask_app (uint8_t kind, const char *target, const char *current)
+{
+    if (!remote_app_connected()) return false;
+    s.ask.token = ++s.ask_seq;
+    if (s.ask.token == 0U) s.ask.token = ++s.ask_seq;
+    s.ask.kind = kind;
+    snprintf(s.ask.target, sizeof(s.ask.target), "%s", target);
+    remote_ask_name(s.ask.token, kind == ASK_NEW ? "new" : (kind == ASK_MIX ? "mix" : "version"), current);
+    return true;
+}
+
+/** SAVE NEW: on "+ New mix", a new mix (the app asks for its name); on a mix, a new version of it */
 static void save_new (void)
 {
+    const bool new_mix = s.cursor == 0U || s.cursor > s.groups;
+    char mix[MIX_TITLE_MAX + 1] = "";
+    if (!new_mix) snprintf(mix, sizeof(mix), "%s", s.list[s.group_first[s.cursor - 1U]].mix);
     busy("Saving...");
-    char name[MIX_NAME_MAX + 1] = "";
-    const mix_result_t r = mix_file_save_new(name);
+    char file[MIX_NAME_MAX + 1] = "";
+    const mix_result_t r = mix_file_save_version(mix, file); // "": a new mix, named with the time for now
     if (r != MIX_OK)
     {
         s.card = mix_file_mount();
@@ -445,22 +590,51 @@ static void save_new (void)
         return;
     }
     reread_list();
-    for (uint16_t i = 0; i < s.count; i++) if (strcmp(s.names[i], name) == 0) s.cursor = i; // onto the new one
-    char shown[MIX_NAME_MAX + 1], t[MIX_NAME_MAX + 24];
-    display_name(name, shown, sizeof(shown));
-    snprintf(t, sizeof(t), "Saved %s", shown);
+    char saved_mix[MIX_TITLE_MAX + 1];
+    mix_file_current_mix(saved_mix);
+    s.cursor = row_of_mix(saved_mix); // onto its mix
+    char t[128];
+    if (!new_mix) snprintf(t, sizeof(t), "Saved a new version of %s", saved_mix);
+    else if (ask_app(ASK_NEW, saved_mix, saved_mix)) snprintf(t, sizeof(t), "Saved a new mix: type its name in the remote app");
+    else snprintf(t, sizeof(t), "Saved a new mix as \"%s\" (with the remote app connected, RENAME names it)", saved_mix);
     message(t);
 }
 
-static void load_chosen (void)
+/** The app's answer: a mix's new name, or a version's own name */
+static void apply_name (const char *typed)
 {
-    char shown[MIX_NAME_MAX + 1], t[128];
-    display_name(s.names[s.cursor], shown, sizeof(shown));
+    char name[MIX_TITLE_MAX + 1], t[128];
+    mix_file_clean_name(typed, name);
+    if (name[0] == '\0' && s.ask.kind != ASK_VERSION) return; // nothing left of it: keep the name it has
+    busy("Renaming...");
+    mix_result_t r;
+    if (s.ask.kind == ASK_VERSION) r = mix_file_rename_version(s.ask.target, name);
+    else
+    {
+        r = mix_file_rename_mix(s.ask.target, name);
+        if (r == MIX_OK && on_versions() && strcmp(s.open_mix, s.ask.target) == 0) snprintf(s.open_mix, sizeof(s.open_mix), "%s", name);
+    }
+    reread_list();
+    if (r == MIX_OK && s.ask.kind != ASK_VERSION && !on_versions() && s.mode == MODE_BROWSE) s.cursor = row_of_mix(name);
+    if (r != MIX_OK) snprintf(t, sizeof(t), "Not renamed: %s", mix_file_result_text(r));
+    else if (name[0] == '\0') snprintf(t, sizeof(t), "That version has no name of its own now");
+    else snprintf(t, sizeof(t), "Renamed: %s", name);
+    message(t);
+}
+
+/** LOAD (or the knob) on a version */
+static void load_version (void)
+{
+    const int16_t i = version_entry(s.cursor);
+    if (i < 0) return;
+    char file[MIX_NAME_MAX + 1], shown[ROW_TEXT], t[160];
+    memcpy(file, s.list[i].file, sizeof(file));
+    version_text(&s.list[i], shown, sizeof(shown));
     snprintf(t, sizeof(t), "Loading %s...", shown);
     busy(t);
 
     mix_load_report_t rep;
-    const mix_result_t r = mix_file_load(s.names[s.cursor], &rep);
+    const mix_result_t r = mix_file_load(file, &rep);
     if (r != MIX_OK)
     {
         snprintf(t, sizeof(t), "%s: %s", shown, mix_file_result_text(r));
@@ -475,11 +649,14 @@ static void load_chosen (void)
     message(t);
 }
 
-static void delete_chosen (void)
+static void delete_version (void)
 {
-    char shown[MIX_NAME_MAX + 1], t[MIX_NAME_MAX + 24];
-    display_name(s.names[s.cursor], shown, sizeof(shown));
-    const mix_result_t r = mix_file_delete(s.names[s.cursor]);
+    const int16_t i = version_entry(s.cursor);
+    if (i < 0) return;
+    char file[MIX_NAME_MAX + 1], shown[ROW_TEXT], t[ROW_TEXT + 24];
+    memcpy(file, s.list[i].file, sizeof(file));
+    version_text(&s.list[i], shown, sizeof(shown));
+    const mix_result_t r = mix_file_delete(file);
     if (r == MIX_OK) snprintf(t, sizeof(t), "Deleted %s", shown);
     else snprintf(t, sizeof(t), "%s: %s", shown, mix_file_result_text(r));
     message(t);
@@ -541,7 +718,9 @@ static void fw_begin (void)
     // the mix first: an updated bucket restarts with its controls at default, and gets the mix back after
     busy("Saving the mix before the update...");
     s.fw_saved[0] = '\0';
-    if (s.card != MIX_OK || mix_file_save_new(s.fw_saved) != MIX_OK) s.fw_saved[0] = '\0';
+    char mix[MIX_TITLE_MAX + 1];
+    mix_file_current_mix(mix); // a new version of the mix in hand ("" : a new mix)
+    if (s.card != MIX_OK || mix_file_save_version(mix, s.fw_saved) != MIX_OK) s.fw_saved[0] = '\0';
     reread_list();
     if (!bucket_fw_start(s.fw_mask))
     {
@@ -634,8 +813,8 @@ static void fw_finish (TickType_t now)
     if (s.fw_saved[0] != '\0' && p.ok != 0U)
     {
         mix_load_report_t rep;
-        char shown[MIX_NAME_MAX + 1];
-        display_name(s.fw_saved, shown, sizeof(shown));
+        char shown[ROW_TEXT];
+        file_text(s.fw_saved, shown, sizeof(shown));
         const mix_result_t r = mix_file_load(s.fw_saved, &rep);
         if (n > 0 && n < (int)sizeof(t))
             snprintf(&t[n], sizeof(t) - (size_t)n, r == MIX_OK ? " The mix (%s) is back in it." : " The mix (%s) couldn't be loaded back: load it yourself.", shown);
@@ -656,34 +835,68 @@ static void press (uint8_t key)
     switch (s.mode)
     {
         case MODE_BROWSE:
-            if (key == 2U)
+            if (s.card == MIX_OK)
+            {
+                if (key == 0U) save_new();
+                else if (key == 1U) fw_offer();
+                else if (key == 2U && s.cursor > 0U && s.cursor <= s.groups)
+                {
+                    const char *mix = s.list[s.group_first[s.cursor - 1U]].mix;
+                    message(ask_app(ASK_MIX, mix, mix) ? "Type the mix's new name in the remote app" : "Connect the remote app to type a name");
+                }
+                else if (key == 3U)
+                {
+                    s.mode = MODE_MASTER;
+                    message("The knob now sets the master fader (CTRL held: finer steps)");
+                }
+            }
+            else if (key == 2U)
             {
                 s.mode = MODE_MASTER;
                 message("The knob now sets the master fader (CTRL held: finer steps)");
             }
-            else if (key == 0U && s.card == MIX_OK) save_new();
-            else if (key == 1U && s.card == MIX_OK) fw_offer();
             else if (key == 3U && s.card == MIX_NOT_FORMATTED)
             {
                 s.mode = MODE_CONFIRM_FORMAT;
                 message("Press FORMAT again to format the SD card (anything on it is lost)");
             }
             break;
-        case MODE_CHOSEN:
-            if (key == 0U) { load_chosen(); s.mode = MODE_BROWSE; }
-            else if (key == 1U)
+        case MODE_VERSIONS:
+            if (key == 0U) // BACK: the mixes, where it was
             {
-                char shown[MIX_NAME_MAX + 1], t[MIX_NAME_MAX + 32];
-                display_name(s.names[s.cursor], shown, sizeof(shown));
-                snprintf(t, sizeof(t), "Press DELETE again to delete %s", shown);
-                message(t);
-                s.mode = MODE_CONFIRM_DELETE;
+                s.mode = MODE_BROWSE;
+                s.cursor = s.main_cursor;
+                s.top = s.main_top;
+                message("");
             }
-            else if (key == 3U) s.mode = MODE_BROWSE;
+            else if (key == 1U) load_version();
+            else if (key == 2U)
+            {
+                const int16_t i = version_entry(s.cursor);
+                if (i >= 0)
+                {
+                    char shown[ROW_TEXT];
+                    version_text(&s.list[i], shown, sizeof(shown));
+                    message(ask_app(ASK_VERSION, s.list[i].file, shown) ? "Type this version's name in the remote app" : "Connect the remote app to type a name");
+                }
+            }
+            else if (key == 3U)
+            {
+                const int16_t i = version_entry(s.cursor);
+                if (i >= 0)
+                {
+                    char shown[ROW_TEXT], t[ROW_TEXT + 40];
+                    version_text(&s.list[i], shown, sizeof(shown));
+                    snprintf(t, sizeof(t), "Press DELETE again to delete %s", shown);
+                    message(t);
+                    s.mode = MODE_CONFIRM_DELETE;
+                }
+            }
             break;
         case MODE_CONFIRM_DELETE:
-            if (key == 1U) { delete_chosen(); s.mode = MODE_BROWSE; }
-            else { s.mode = MODE_CHOSEN; message(""); }
+            if (key == 3U) delete_version();
+            else message("");
+            if (s.mode == MODE_CONFIRM_DELETE) s.mode = MODE_VERSIONS; // (back on the mixes if it was the last)
             break;
         case MODE_CONFIRM_FORMAT:
             if (key == 3U) format_card();
@@ -702,8 +915,8 @@ static void press (uint8_t key)
             }
             break;
         case MODE_MASTER:
-            if (key == 2U) { s.mode = MODE_BROWSE; message(""); }
-            else if (key == 3U) master_fader_set(MASTER_FADER_0DB_P);
+            if (key == (s.card == MIX_OK ? 3U : 2U)) { s.mode = MODE_BROWSE; message(""); }
+            else if (key == (s.card == MIX_OK ? 2U : 3U)) master_fader_set(MASTER_FADER_0DB_P);
             break;
     }
 }
@@ -798,17 +1011,6 @@ static void master_fader_draw (TickType_t now)
         lv_obj_set_style_bg_color(s.mf_cap, lv_color_hex(red ? C_MF_MAX : C_MF_CAP), 0);
     }
 
-    if (at_max != s.at_max_shown) // said once on the log, when it starts or stops
-    {
-        s.at_max_shown = at_max;
-        if (at_max == 0U) printf("\r\nMaster fader: no channel at its maximum now\r\n");
-        else
-        {
-            printf("\r\nMaster fader: at their maximum (can't get any louder):");
-            for (uint16_t ch = 0; ch < CONSOLE_CHANNELS; ch++) if ((at_max >> ch) & 1UL) printf(" %02u", (unsigned)(ch + 1U));
-            printf("\r\n");
-        }
-    }
 }
 
 
@@ -818,6 +1020,14 @@ void ui_mixes_create (void)
 {
     memset(&s, 0, sizeof(s));
     for (uint8_t b = 0; b < BUCKET_COUNT; b++) s.box_status[b] = -1;
+    for (uint8_t i = 0; i < ROWS; i++)
+    {
+        s.row_on[i] = -1;
+        s.row_text[i][0] = '\x01'; // nothing the first draw could match
+        s.row_colour[i] = 0xFFFFFFFFUL;
+    }
+    s.empty_on = -1;
+    s.card_text[0] = '\x01';
     styles_init();
 
     lv_obj_t *scr = lv_screen_active();
@@ -833,9 +1043,10 @@ void ui_mixes_create (void)
     lv_obj_set_pos(header, 0, 0);
     lv_obj_set_size(header, SCREEN_W, HEADER_H);
     lv_obj_set_scrollable(header, false);
-    lv_obj_t *title = label_at(header, &st_big, 24, (HEADER_H - 32) / 2, 0, 0);
-    lv_label_set_text(title, "MIXES");
-    s.clock = label_at(header, &st_big, 160, (HEADER_H - 32) / 2, 0, 0);
+    s.title = label_at(header, &st_big, 24, (HEADER_H - 32) / 2, 0, 0);
+    lv_obj_set_style_max_width(s.title, 400, 0);
+    lv_label_set_long_mode(s.title, LV_LABEL_LONG_DOT);
+    s.clock = label_at(header, &st_big, 160, (HEADER_H - 32) / 2, 0, 0); // after the title (draw_title)
     lv_obj_set_style_text_color(s.clock, lv_color_hex(C_DIM), 0);
 
     // AUTO REC: shown while it's on (steady), flashing while it records
@@ -846,7 +1057,7 @@ void ui_mixes_create (void)
     lv_obj_set_hidden(s.auto_rec, true);
     s.rec_shown = -1;
 
-    // top right: the DAW's timecode (where the playhead is), then one box per bucket
+    // top right: one box per bucket
     const int32_t box_w = 40, box_gap = 6;
     const int32_t boxes_x = SCREEN_W - 24 - BUCKET_COUNT * box_w - (BUCKET_COUNT - 1) * box_gap;
     for (uint8_t b = 0; b < BUCKET_COUNT; b++)
@@ -854,8 +1065,6 @@ void ui_mixes_create (void)
         s.box[b] = label_at(header, &st_box, boxes_x + b * (box_w + box_gap), (HEADER_H - 36) / 2, box_w, 36);
         lv_label_set_text_fmt(s.box[b], "%u", (unsigned)(b + 1U));
     }
-    s.timecode = label_at(header, &st_big, boxes_x - 24 - 230, (HEADER_H - 32) / 2, 230, 34);
-    lv_obj_set_style_text_align(s.timecode, LV_TEXT_ALIGN_RIGHT, 0);
 
     s.card_label = label_at(scr, &st_small, LIST_X, HEADER_H + 16, 0, 0);
 
@@ -967,6 +1176,17 @@ void ui_mixes_update (void)
         }
     }
 
+    // a name typed in the remote app, answering the last "$askname"
+    {
+        uint32_t token = 0;
+        char typed[48];
+        if (remote_name_take(&token, typed, sizeof(typed)) && token != 0U && token == s.ask.token)
+        {
+            s.ask.token = 0;
+            apply_name(typed);
+            changed = true;
+        }
+    }
     if (in.turns != 0 && s.mode == MODE_MASTER) // the master fader: the list stays where it is
     {
         master_fader_step(in.turns, control_ctrl_held());
@@ -975,21 +1195,37 @@ void ui_mixes_update (void)
     }
     if (in.turns != 0)
     {
-        if (s.count > 0U)
+        if (s.mode == MODE_CONFIRM_DELETE) { s.mode = MODE_VERSIONS; message(""); } // moving on: not deleted
+        else if (s.mode != MODE_BROWSE && s.mode != MODE_VERSIONS && s.mode != MODE_CONFIRM_FORMAT) { s.mode = MODE_BROWSE; message(""); }
+        const uint16_t rows = rows_now();
+        if (rows > 0U)
         {
             int32_t c = (int32_t)s.cursor + in.turns;
             if (c < 0) c = 0;
-            if (c >= (int32_t)s.count) c = (int32_t)s.count - 1;
+            if (c >= (int32_t)rows) c = (int32_t)rows - 1;
             s.cursor = (uint16_t)c;
         }
-        if (s.mode != MODE_BROWSE && s.mode != MODE_CONFIRM_FORMAT) message("");
-        if (s.mode != MODE_CONFIRM_FORMAT) s.mode = MODE_BROWSE; // moving on: nothing chosen
         changed = true;
     }
     for (uint8_t p = 0; p < in.knob_presses; p++)
     {
         if (s.mode == MODE_MASTER) { s.mode = MODE_BROWSE; message(""); }
-        else if (s.mode == MODE_BROWSE && s.count > 0U && s.card == MIX_OK) s.mode = MODE_CHOSEN;
+        else if (s.mode == MODE_BROWSE && s.card == MIX_OK)
+        {
+            if (s.cursor == 0U || s.cursor > s.groups) save_new(); // "+ New mix"
+            else // a mix: its versions, the newest first
+            {
+                snprintf(s.open_mix, sizeof(s.open_mix), "%s", s.list[s.group_first[s.cursor - 1U]].mix);
+                s.main_cursor = s.cursor;
+                s.main_top = s.top;
+                s.mode = MODE_VERSIONS;
+                s.cursor = 0;
+                s.top = 0;
+                message("");
+            }
+        }
+        else if (s.mode == MODE_VERSIONS) load_version();
+        else if (s.mode == MODE_CONFIRM_DELETE) { s.mode = MODE_VERSIONS; message(""); }
         else if (s.mode != MODE_BROWSE) { s.mode = MODE_BROWSE; message(""); }
         changed = true;
     }
@@ -1021,18 +1257,6 @@ void ui_mixes_update (void)
         else lv_label_set_text_fmt(s.clock, "%02u:%02u:%02u?", t.hour, t.minute, t.second); // ?: the app hasn't set the clock
     }
 
-    // the DAW's timecode: where the playhead is
-    daw_timecode_t tc;
-    daw_control_timecode(&tc);
-    char tc_text[24];
-    if (!tc.valid) snprintf(tc_text, sizeof(tc_text), "--:--:--:--");
-    else if (tc.mode == DAW_TIME_BEATS) snprintf(tc_text, sizeof(tc_text), "%u.%u.%u.%03u", tc.field[0], tc.field[1], tc.field[2], tc.field[3]);
-    else snprintf(tc_text, sizeof(tc_text), "%02u:%02u:%02u:%02u", tc.field[0], tc.field[1], tc.field[2], tc.field[3]);
-    if (strcmp(tc_text, s.tc_text) != 0)
-    {
-        memcpy(s.tc_text, tc_text, sizeof(tc_text));
-        lv_label_set_text(s.timecode, tc_text);
-    }
 
     // AUTO REC, and the automation count
     const auto_rec_t rec = automation_rec_state();
@@ -1052,11 +1276,13 @@ void ui_mixes_update (void)
     if (autosaves != s.autosaves)
     {
         s.autosaves = autosaves;
-        char shown[MIX_NAME_MAX + 1], t[MIX_NAME_MAX + 16];
-        display_name(autosaved, shown, sizeof(shown));
-        snprintf(t, sizeof(t), "Autosaved %s", shown);
-        message(t);
+        char mix[MIX_TITLE_MAX + 1], t[MIX_TITLE_MAX + 48];
+        mix_file_current_mix(mix);
         reread_list();
+        bool pass = false;
+        for (uint16_t i = 0; i < s.count; i++) if (strcmp(s.list[i].file, autosaved) == 0) pass = s.list[i].automation;
+        snprintf(t, sizeof(t), pass ? "AUTO REC: the pass is saved in %s (automation)" : "Autosaved %s", mix);
+        message(t);
         draw_list();
         draw_card_line();
     }
