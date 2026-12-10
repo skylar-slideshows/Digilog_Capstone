@@ -522,28 +522,39 @@ The control panel allows users to adjust the console’s settings through rotary
 
 \subsubsection{EC11 Rotary Encoders and Two-Bit Quadrature}
 
-EC11 continuous-rotation rotary encoders control parameters such as input gain, equalization, and pan. They can rotate indefinitely in either direction without mechanical stops. Turning a knob increases or decreases a stored value rather than setting it through a fixed physical position. Saved settings can therefore be restored without physically rotating the knobs.
-Each encoder produces two digital signals, A and B. Their sequence of changes indicates the direction of rotation. The controller reads these signals through MCP23017 GPIO expanders and compares consecutive readings to determine the direction. If both signals change between readings, the transition is treated as invalid.
+EC11 continuous-rotation rotary encoders control parameters such as input gain, equalization, and pan. They can rotate indefinitely in either direction without mechanical stops. Turning a knob increases or decreases a stored value rather than setting it through a fixed physical position. Saved settings can therefore be restored without physically rotating the knobs. Thus, the knobs do not have markers on them to mark where their setting is, instead they are surrounded by a ring of LEDs that indicates the "position" and can be changed by the controller (see section 3.3.3).
+
+For reading encoder movement, each encoder produces two digital signals, A and B. Their sequence of changes indicates the direction of rotation. The controller reads these signals through MCP23017 GPIO expanders (see section 3.2) and compares consecutive readings to determine the direction. If both signals change between readings, the transition is treated as invalid.
+
 Double pressing an encoder resets its parameter, while the master controller’s CTRL function allows finer adjustments. The software keeps values within their allowed ranges and updates the visual feedback.
 
 
 \subsubsection{Motorized Faders}
 
-The motorized faders are designed to provide manual channel-level control and physically indicate recalled settings. The firmware reads each fader’s position as an analog voltage and converts it into a digital value for channel-level adjustment.
-To support automatic movement, the firmware compares the measured position with a target position and adjusts the motor’s direction and drive strength accordingly. Touch-detection logic disables the motor when the user touches the fader, allowing manual movement without resistance from the motor.
+The motorized faders are designed to provide manual channel-level control and physically indicate recalled settings. The firmware reads each fader’s position as an analog voltage and converts it into a digital value for channel-level adjustment. To support automatic movement, the firmware compares the measured position with a target position and adjusts the motor’s direction and drive strength accordingly. Touch-detection logic disables the motor when the user touches the fader, allowing manual movement without resistance from the motor.
+
+There are essentially two control schemes for the fader. The first is when the controller updates the fader position from memory to reflect and physically represent channel gain. To do this, a simple feedback loop reads the wiper position with an onboard ADC (since the wiper runs along a linear resistive strip that has 3.3V applied on one end and 0V on the other). It then uses two GPIO pins per fader with a pulse width modulation (PWM) control scheme to move the motor back and forth through a DRV8871 H-bridge motor driver. This is the "recall" control scheme to "play back" saved fader moves.
+
+The second control scheme is activated for a specific fader whenever the user has their finger on the lever, which is detected using AT42QT1011 touch sensors. This activates the "write" mode which turns off motor power to the fader, allowing the user to move the fader manually. The fader then allows the user to "write" new fader moves by moving the fader themselves, which overwrites the fader data starting at the point the fader was first touched. The particular fader being user-controlled continues overwriting the existing data until the playback is stopped, even if the user removes their hand.
 
 
 
 \subsubsection{Shift Register-Based LED Scheme}
 
 Each encoder has a 32-LED ring that shows its current value. The default display is a filled bar, with a single-point mode also available. For signed parameters such as gain and pan, the bar extends from the center in either direction. The center represents 0 dB for gain and the middle position for pan.
-Chained 74HC595 shift registers control the LEDs without requiring a separate microcontroller pin for each light. The controller sends the display pattern through SPI using direct memory access (DMA), then applies it to the outputs with a latch signal. This allows the rings and button indicators to reflect the stored settings, including recalled values.
+
+Chained 74HCT595 shift registers control the LEDs without requiring a separate microcontroller pin for each light. The controller sends the display pattern through SPI using direct memory access (DMA), then applies it to the outputs with a latch signal. This allows the rings and button indicators to reflect the stored settings, including recalled values from just three GPIO pins (serial clock, data, and latch). A fourth output enable pin is used to vary the brightness through pulse width modulation (PWM).
+
+For the entire bucket of 4 channels, there are a total of 60 button LEDs per channel and 40 knob rings, each with 32 LEDs. This gives 1340 LEDs total controlled by one shift register chain. There are actually 1344 bits sent out to update the LEDs in order to correctly align the bits with the shift registers (15 button LEDs per channel + 1 bit padding gives 16 bits which fits on two 74HCT595s exactly)
 
 
 \subsubsection{LCD Displays}
-The channel LCDs provide detailed feedback using 240 by 240-pixel screens with ST7789 display controllers. They show the channel number and name, input type, EQ curve, and pan position. The interface also includes temporary parameter readouts, red mute indicators, yellow solo indicators, and gray EQ curves when the EQ is bypassed.
-The EQ graph illustrates the stored settings. It is not a measurement of the analog frequency response or a live audio spectrum.
-A separate LVGL-based interface on the master controller displays saved mixes and their versions. The channel screens provide local parameter feedback, while the master screen supports mix management.
+
+The channel LCDs provide detailed feedback using 240 by 240-pixel screens with ST7789 display controllers. They show the channel number and name, input type, EQ curve, and pan position. The interface also includes temporary parameter readouts, red mute indicators, and yellow solo indicators. The EQ graph illustrates the stored settings; roughly what the EQ "should be" producing. It is not a measurement of the analog frequency response or a live audio spectrum.
+
+The channel LCD screens operate on a shared 8-bit data bus using the common 8080 parallel data interface. While all four screens on one bucket's controller see the same data, four separate chip select pins choose which display is listening to the data being sent, allowing many displays to share relatively few pins.
+
+A separate LVGL-based interface on the master controller displays saved mixes and their versions on a larger LCD screen. While the individual channel screens provide local parameter feedback, the master screen supports mix management. The master screen uses a 16-bit wide parallel 8080 interface addressed using FMC. The hardware drivers for both types of display were taken from Github and were not written by us. (PLEASE FIND THE GITHUB LINKS AND CITE THEM)
 
 
 \subsection{Saving of Console States}
