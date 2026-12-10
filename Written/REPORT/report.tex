@@ -20,7 +20,7 @@
 % --- Header/Footer Configuration ---
 \pagestyle{fancy}
 \fancyhf{} % Clear all default header and footer settings
-\fancyhead[L]{DIGITALLY CONTROLLED ANALOG MIXER} % Left header text
+\fancyhead[L]{DIGILOG - Digitally Controller Analog Mixer} % Left header text
 \fancyhead[C]{} % Center header text (empty)
 \fancyhead[R]{\thepage} % Right header (page number)
 \renewcommand{\headrulewidth}{0.4pt} % Line below header
@@ -35,7 +35,7 @@
     \centering
     \vspace*{0cm}
     
-    {\huge \textbf{Design and Evaluation of a VCA-Based Mixing Console with Instant Recall} \\[1cm]}
+    {\huge \textbf{DIGILOG: Design and Evaluation of a VCA-Based Mixing Console with Instant Recall} \\[1cm]}
     
     \vspace{0.5cm}
     
@@ -514,13 +514,36 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 \subsubsection{MCP23017 GPIO Expanders}
 \subsubsection{MCP4728 DACs}
 \subsubsection{I2C Communication Timings}
-\subsubsection{Frames and Superframes}
 
 \subsection{Control Panel Integration and Control Feedback}
+
+The control panel allows users to adjust the console’s settings through rotary encoders and faders. LED rings and LCD screens show the current values and operating states. The controller stores these settings digitally and uses them to control the analog circuitry, combining hands-on operation with the ability to save and recall a mix.
+
+
 \subsubsection{EC11 Rotary Encoders and Two-Bit Quadrature}
+
+EC11 continuous-rotation rotary encoders control parameters such as input gain, equalization, and pan. They can rotate indefinitely in either direction without mechanical stops. Turning a knob increases or decreases a stored value rather than setting it through a fixed physical position. Saved settings can therefore be restored without physically rotating the knobs.
+Each encoder produces two digital signals, A and B. Their sequence of changes indicates the direction of rotation. The controller reads these signals through MCP23017 GPIO expanders and compares consecutive readings to determine the direction. If both signals change between readings, the transition is treated as invalid.
+Double pressing an encoder resets its parameter, while the master controller’s CTRL function allows finer adjustments. The software keeps values within their allowed ranges and updates the visual feedback.
+
+
 \subsubsection{Motorized Faders}
+
+The motorized faders are designed to provide manual channel-level control and physically indicate recalled settings. The firmware reads each fader’s position as an analog voltage and converts it into a digital value for channel-level adjustment.
+To support automatic movement, the firmware compares the measured position with a target position and adjusts the motor’s direction and drive strength accordingly. Touch-detection logic disables the motor when the user touches the fader, allowing manual movement without resistance from the motor.
+
+
+
 \subsubsection{Shift Register-Based LED Scheme}
+
+Each encoder has a 32-LED ring that shows its current value. The default display is a filled bar, with a single-point mode also available. For signed parameters such as gain and pan, the bar extends from the center in either direction. The center represents 0 dB for gain and the middle position for pan.
+Chained 74HC595 shift registers control the LEDs without requiring a separate microcontroller pin for each light. The controller sends the display pattern through SPI using direct memory access (DMA), then applies it to the outputs with a latch signal. This allows the rings and button indicators to reflect the stored settings, including recalled values.
+
+
 \subsubsection{LCD Displays}
+The channel LCDs provide detailed feedback using 240 by 240-pixel screens with ST7789 display controllers. They show the channel number and name, input type, EQ curve, and pan position. The interface also includes temporary parameter readouts, red mute indicators, yellow solo indicators, and gray EQ curves when the EQ is bypassed.
+The EQ graph illustrates the stored settings. It is not a measurement of the analog frequency response or a live audio spectrum.
+A separate LVGL-based interface on the master controller displays saved mixes and their versions. The channel screens provide local parameter feedback, while the master screen supports mix management.
 
 
 \subsection{Saving of Console States}
