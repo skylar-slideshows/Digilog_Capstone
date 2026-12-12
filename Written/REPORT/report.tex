@@ -20,7 +20,7 @@
 % --- Header/Footer Configuration ---
 \pagestyle{fancy}
 \fancyhf{} % Clear all default header and footer settings
-\fancyhead[L]{DIGILOG - Digitally Controller Analog Mixer} % Left header text
+\fancyhead[L]{DIGILOG - Digitally Controlled Analog Mixer} % Left header text
 \fancyhead[C]{} % Center header text (empty)
 \fancyhead[R]{\thepage} % Right header (page number)
 \renewcommand{\headrulewidth}{0.4pt} % Line below header
@@ -632,9 +632,11 @@ All of the analog boards were designed in KiCad and fabricated by JLCPCB. A few 
 \subsection{Digital Systems Overview}
 \label{sec:digital-overview}
 
-The digital side has one job: turn what the user does on the control surface into the control voltages and logic lines that the analog cards need, and remember all of it. It is built from five STM32G474 microcontrollers \cite{stm32g474}: one \emph{bucket controller} for each group of four channels, and one \emph{master controller} (Figure~\ref{fig:digital-arch}).
+The key innovation of the Digilog is its digital storage and control of analog audio signal processing parameters. To that end, the digital systems must interface with three broad areas: the control surface for user input, the control voltages and logic lines for the analog signal processing, and the saving and external control of parameters.
 
-A bucket controller looks after its four channel strips. It reads the ten encoders, the buttons and the motorized fader on each strip, drives their LED rings and screens, and writes the 80 control voltages for its four analog channels. Each channel gets its own I2C bus, carrying three MCP23017 port expanders for the controls and five MCP4728 DACs for the control voltages (Section 3.2). Every control value is stored as a 16-bit number, and the firmware holds a ``law'' for each control that converts it to a DAC code, such as the dB-linear fader law of Section~\ref{sec:cv-buffer} or the exponential frequency law of the EQ.
+The digital system is built around five STM32G474 microcontrollers \cite{stm32g474}: one \emph{bucket controller} for each group of four channels, and one \emph{master controller} (Figure~\ref{fig:digital-arch}).
+
+A bucket controller is responsible for its four channel strips. It reads the ten encoders, the buttons and the motorized fader on each strip, drives their LED rings and screens, and writes the 80 control voltages for its four analog channels. Each channel gets its own I2C bus, carrying three MCP23017 port expanders for the controls and five MCP4728 DACs for the control voltages (Section~\ref{sec:i2c}). Every control value is stored as a 16-bit number, and the firmware holds a ``law'' for each control that converts it to a DAC code, such as the dB-linear fader law of Section~\ref{sec:cv-buffer} or the exponential frequency law of the EQ.
 
 The master controller ties the buckets together. It talks to each bucket over SPI, keeps a copy of every setting on the console, saves and loads mixes on an SD card, connects to a computer over USB, and runs the master section's own controls and a 7-inch screen.
 
@@ -648,12 +650,141 @@ The master controller ties the buckets together. It talks to each bucket over SP
     \label{fig:digital-arch}
 \end{figure}
 
-All five controllers run the FreeRTOS real-time kernel \cite{freertos}. On a bucket, each I2C bus has its own task that wakes about 1,500 times a second, reads the encoders and buttons, and writes out any control voltage that changed, so a knob movement reaches its DAC within a millisecond. Separate tasks refresh the LED chain 120 times a second, run the faders, and redraw the screens.
+All five controllers run the FreeRTOS real-time kernel \cite{freertos}. On a bucket, each I2C bus has its own task that wakes about 1,500 times a second, reads the encoders and buttons, and writes out any control voltage that changed. A knob movement typically reaches its DAC in about a millisecond, and within about 2.7\,ms at worst (Section~\ref{sec:i2c-timing}). Separate tasks refresh the LED chain 120 times a second, run the faders, and redraw the screens.
 
 \subsection{I2C Buses}
+\label{sec:i2c}
+
+Each bucket controller uses all four of the STM32G474's I2C peripherals, one per channel strip. Every bus carries the same eight chips: three MCP23017 GPIO expanders \cite{mcp23017} at addresses \texttt{0x20}--\texttt{0x22}, set by address pins on the controls board, and five MCP4728 quad DACs \cite{mcp4728} at \texttt{0x60}--\texttt{0x64}, programmed at start-up (Section~\ref{sec:mcp4728}). Each bus runs from the controller board through the controls board to the DAC board. It is pulled up to 3.3\,V by 1.5\,k$\Omega$ resistors on the controller board, which keeps the sink current at 2.2\,mA, inside the 3\,mA limit of the I2C specification's standard and fast modes \cite{i2cspec}.
+
+One bus per strip was forced by addressing before bandwidth even mattered. Each chip type has three address bits, so at most eight of each can share a bus. A bucket has 12 expanders and 20 DACs, so it needs at least three buses. Four identical buses add three benefits:
+\begin{itemize}
+    \item every strip has the same address map, and the firmware selects a channel simply by choosing its bus;
+    \item each bus has its own peripheral and its own task, so transfers on the four buses overlap in time;
+    \item a fault on one strip cannot stall the other three.
+\end{itemize}
+At start-up the bucket probes all 32 chips and reports the result to the master, which shows an on-screen alert naming any chip that did not answer.
+
+Once the console is running, each bus's I2C task is the only code that touches that bus. It copies the expanders' pin states into one cache, and copies a second cache of DAC codes out to the chips. The DAC cache marks each chip whose codes have changed, so unchanged chips can be skipped. The rest of the firmware works only with each channel's settings and never waits on the bus.
+
 \subsubsection{MCP23017 GPIO Expanders}
+\label{sec:mcp23017}
+
+The MCP23017 has two 8-bit ports. The current datasheet lists pins GPA7 and GPB7 as output-only \cite{mcp23017}, which leaves 14 inputs per chip and 42 per strip. A strip uses exactly 42: the two quadrature phases of its ten encoders, ten encoder push switches, and twelve buttons (Table~\ref{tab:mcp23017-map}).
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        Address & Port A (GPA0--6) & Port B (GPB0--6) \\
+        \midrule
+        \texttt{0x20} & phase B of encoders 1--5; pushes 1, 2 & phase A of encoders 1--5; pushes 3, 4 \\
+        \texttt{0x21} & phase B of encoders 6--10; pushes 5, 6 & phase A of encoders 6--10; pushes 7, 8 \\
+        \texttt{0x22} & pushes 9, 10; five buttons & seven buttons \\
+        \bottomrule
+    \end{tabular}
+    \caption{Expander inputs on one strip. Push $n$ is the switch on encoder $n$. GPA7 and GPB7 are not used.}
+    \label{tab:mcp23017-map}
+\end{table}
+
+At start-up each expander is set up with all pins as inputs and its internal pull-ups on. It also has sequential addressing turned off (\texttt{IOCON.SEQOP}~=~1 with \texttt{BANK}~=~0). In this ``byte mode'', the chip's register pointer toggles between the GPIOA and GPIOB registers on every byte read \cite{mcp23017}. The pointer is parked on GPIOA once, and from then on every poll is a bare two-byte read: three bytes on the wire (address, GPIOA, GPIOB) instead of the usual five. This cuts the bus time per poll by about 40\,\%.
+
+The proposal planned to use the expanders' interrupt outputs. The final design polls at fixed rates instead, and the interrupt pins are not connected on the board. The I2C task already runs on a fixed schedule to service the DACs (Section~\ref{sec:i2c-timing}), so reading the expanders in the same slots costs only a few short transfers. A fixed rate also gives the quadrature decoder of Section~\ref{sec:encoders} a known sampling interval. The two encoder expanders are read every 667\,$\mu$s (1.5\,kHz), and the button expander every 10\,ms (100\,Hz). The decoder can follow an encoder as long as it samples at least once between consecutive edges, which at 1.5\,kHz allows 1500 edges per second. The EC11J0924411 encoders used here give 9 pulses (36 edges) per revolution \cite{ec11}, so the limit is about 40 revolutions per second, far faster than anyone turns a knob.
+
+Unlike in the proposal, each encoder's two phases sit on different ports, at the same bit position. This is harmless, because both port bytes come out of the same read, one byte-time (about 10\,$\mu$s at the bus clock used) apart, while the edges of a hand-turned encoder are milliseconds apart. An edge that lands between the two samples still gives a real neighboring state, never a false change of both phases.
+
 \subsubsection{MCP4728 DACs}
+\label{sec:mcp4728}
+
+Each strip's control voltages (Table~\ref{tab:cv-count}) come from five MCP4728 quad 12-bit DACs, which have 20 outputs between them. They run from the internal 2.048\,V reference at a gain of one, giving 0.5\,mV per code (Eq.~\eqref{eq:dac}). Section~\ref{sec:cv-buffer} describes how each output is scaled for its VCA.
+
+\paragraph{Addressing.}
+Unless ordered otherwise, every MCP4728 leaves the factory at address \texttt{0x60}, so five on one bus would collide. The address is stored in the chip's EEPROM, and a chip accepts a new one only under two conditions \cite{mcp4728}:
+\begin{itemize}
+    \item its LDAC pin must fall from high to low during the low phase of the eighth clock of the command's second byte, and stay low through the third byte;
+    \item the command must run at 400\,kHz or slower.
+\end{itemize}
+The STM32's I2C peripheral cannot time an edge on another pin to one particular clock within a byte, so the firmware programs the addresses itself at every start-up. It turns each bus's two pins into ordinary open-drain outputs and generates the I2C waveform in software at about 20\,kHz. It drives LDAC from five microcontroller pins, one per chip position. These are shared by all four buses, because the buses are programmed one at a time. A chip's current address is unknown, so the command is sent once for each of the seven other possible addresses. Chips whose LDAC did not toggle ignore it. A chip that already has the right address is never rewritten, so each chip's EEPROM is written once in its life. The whole procedure adds about 0.3\,s to start-up. It replaced the proposal's plan for a separate programming fixture, and it means a replacement DAC needs no preparation before it is fitted.
+
+\paragraph{Updating the outputs.}
+In operation the DACs are written with the Fast Write command, which sets all four outputs of a chip in one 9-byte transfer and does not touch the EEPROM. LDAC is held low, so each output changes as soon as its own two bytes are acknowledged \cite{mcp4728}, and all four change within one transfer. Each stereo pair (the left and right fader and pan CVs, and the left and right levels of each stereo send) is on a single chip, so a pan move never splits across two transfers. A chip is rewritten only when one of its codes has changed. It is also rewritten about every 100\,ms regardless, which restores it if it was reset or reconnected.
+% [CHECK] 2.2.1 says "The DACs' stored power-up code is 4095". The firmware never
+% writes EEPROM power-up codes, and the factory default is code 0 (0 V = maximum
+% gain on the output VCAs). If they were not programmed some other way, change
+% 2.2.1 to credit the routing board (outputs off, channel off the mix bus until
+% the first codes are written) and keep the sentence below. Otherwise delete it.
+At power-up, the routing board's switch outputs stay disabled and pull-down resistors hold every channel off the mix bus, until the bucket has heard from the master which channels it holds, or has started running on its own after five seconds without one.
+
+\paragraph{Limits.}
+Each DAC can be updated at most 600 times a second (Section~\ref{sec:i2c-timing}). That is plenty for settings made by hand, but too slow for a compressor's gain-reduction voltage, which has to follow the signal's envelope. That voltage instead comes from the STM32's own internal DACs, driven by a 32\,kHz control loop (Section~\ref{sec:future-comp}).
+
 \subsubsection{I2C Communication Timings}
+\label{sec:i2c-timing}
+
+A transfer of $n$ data bytes occupies the bus for about
+\begin{equation}
+    T(n) \approx \big(9(n+1) + 3\big)\,t_\text{bit},
+    \label{eq:i2c-transfer}
+\end{equation}
+counting eight bits plus an acknowledge for each byte and the address byte, and about three bit times for the start, stop and idle gap. An expander poll ($n=2$) costs 30 bit times and a DAC write ($n=8$) costs 84.
+
+\paragraph{Schedule.}
+A hardware timer wakes the four I2C tasks every 667\,$\mu$s. In each of these slots, a task:
+\begin{enumerate}
+    \item reads the two encoder expanders;
+    \item updates the channel's settings;
+    \item recomputes any control voltages that changed;
+    \item visits the next two of its five DACs in turn, writing each one whose codes changed.
+\end{enumerate}
+Each DAC therefore comes up twice every five slots (600\,Hz), with gaps that alternate between 1.33 and 2.0\,ms. Fifteen slots make a 10\,ms frame, and the last slot of each frame also reads the button expander. If a slot runs long, the timer ticks that arrive meanwhile merge into one, so a late slot delays the next one but never builds up a backlog.
+
+\paragraph{Bus clock and load.}
+The schedule was first budgeted at the 400\,kHz Fast-mode rate. At that rate a poll takes about 73\,$\mu$s and a DAC write about 210\,$\mu$s. A slot that writes two DACs then fills 566\,$\mu$s of its 667\,$\mu$s (85\,\%), and the button slot fills 639\,$\mu$s (96\,\%). That fits on paper, but with almost no margin for the processing between transfers. The buses were later reconfigured for Fast-mode Plus. The timing registers aim for 1\,MHz, and the rise time of the pull-ups against the bus capacitance pulls the real clock somewhat lower. Table~\ref{tab:i2c-budget} summarizes the 400\,kHz budget. At the faster clock each transfer spends roughly half as long on the wire, or less.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{@{}lc@{}}
+        \toprule
+        One bus, at 400\,kHz & Time on the wire \\
+        \midrule
+        Expander poll & 73\,$\mu$s \\
+        DAC write & 210\,$\mu$s \\
+        Slot with two DAC writes & 566\,$\mu$s (85\,\%) \\
+        Slot with button read added & 639\,$\mu$s (96\,\%) \\
+        No settings changing & $\approx$23\,\% \\
+        \bottomrule
+    \end{tabular}
+    \caption{The firmware's I2C budget for each 667\,$\mu$s slot, at 400\,kHz. Processor time between transfers is not included.}
+    \label{tab:i2c-budget}
+\end{table}
+
+The faster clock has a catch. At 3.3\,V, both chips are rated only up to 400\,kHz. In that mode both need the clock low for at least 1.3\,$\mu$s and high for at least 0.6\,$\mu$s, and their faster modes need a 4.5--5.5\,V supply \cite{mcp23017, mcp4728}. Our timing setting holds the clock low for only about half a microsecond. The console has run reliably at the faster setting throughout our testing.
+
+\paragraph{Latency.}
+Table~\ref{tab:latency} bounds the delay from an encoder click to the control voltage at the fader and pan VCAs. The schedule bounds the digital side: one slot to the next poll, at most two more slots until that DAC's turn, and at most the rest of that slot to finish the write, about 2.7\,ms in all. On average the two waits are about half as long (0.33 and 0.53\,ms), so a knob typically reaches its DAC in about a millisecond. The CV buffer then adds its group delay of $C_1(R_2+R_3+R_2R_3/R_1) \approx 1.15$\,ms (Eq.~\eqref{eq:mfb}). Even the worst case is far too short to hear. The buffer's 301\,Hz corner also sits at the 300\,Hz Nyquist frequency of the 600\,Hz DAC updates, so it smooths the update steps as well, by about 14\,dB at 600\,Hz.
+% [CHECK] ask Skylar whether the 301 Hz / 600 Hz match was deliberate before
+% calling it a design choice; as written it only states the effect.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{@{}lc@{}}
+        \toprule
+        Stage & At most \\
+        \midrule
+        Wait for the next expander poll & 0.67\,ms \\
+        Wait for that DAC's turn in the rotation & 1.33\,ms \\
+        Rest of the slot (decoding, new codes, transfers) & 0.67\,ms \\
+        CV buffer group delay & 1.15\,ms \\
+        \midrule
+        Total & 3.8\,ms \\
+        \bottomrule
+    \end{tabular}
+    \caption{Upper bounds on the delay from an encoder click to the fader and pan VCAs' control voltage, assuming each slot finishes within its 667\,$\mu$s.}
+    \label{tab:latency}
+\end{table}
+
+\paragraph{Robustness.}
+Each transfer blocks, and the task polls the I2C status flags while letting other tasks run. If a higher-priority task takes the processor in the middle of a transfer, the STM32 holds the clock line low until it is serviced, so the transfer pauses rather than breaking. When a transfer does fail, the driver sends a stop condition and, if the bus is still busy, resets the I2C peripheral. A chip that has answered before is set aside for about 1.3\,s only after 20 failures in a row, so one disturbed transfer never freezes a strip. Two bugs in this error handling had to be fixed, and both are described in Section~\ref{sec:issues}.
 
 \subsection{Control Panel Integration and Control Feedback}
 
@@ -661,6 +792,7 @@ The control panel allows users to adjust the console’s settings through rotary
 
 
 \subsubsection{EC11 Rotary Encoders and Two-Bit Quadrature}
+\label{sec:encoders}
 
 EC11 continuous-rotation rotary encoders \cite{ec11} control parameters such as input gain, equalization, and pan. They can rotate indefinitely in either direction without mechanical stops. Turning a knob increases or decreases a stored value rather than setting it through a fixed physical position. Saved settings can therefore be restored without physically rotating the knobs. Thus, the knobs do not have markers on them to mark where their setting is, instead they are surrounded by a ring of LEDs that indicates the "position" and can be changed by the controller (see section 3.3.3).
 
@@ -1173,7 +1305,9 @@ The complete 16-channel prototype cost \$13,990.99, or \$874 per channel, in one
 
 \bibitem{ec11} Alps Alpine, ``EC11 series 11 mm size metal shaft encoder,'' product specifications. [Online]. Available: \url{https://tech.alpsalpine.com/e/products/category/encorders/sub/01/series/ec11e/}
 
-\bibitem{mcp23017} Microchip Technology, ``MCP23017/MCP23S17: 16-bit I/O expander with serial interface,'' datasheet DS20001952C. [Online]. Available: \url{https://ww1.microchip.com/downloads/en/devicedoc/20001952c.pdf}
+\bibitem{mcp23017} Microchip Technology, ``MCP23017/MCP23S17: 16-bit I/O expander with serial interface,'' datasheet DS20001952E, 2026. [Online]. Available: \url{https://www.microchip.com/en-us/product/mcp23017}
+
+\bibitem{i2cspec} NXP Semiconductors, ``UM10204: I2C-bus specification and user manual,'' Rev. 7.0, 2021. [Online]. Available: \url{https://www.nxp.com/docs/en/user-guide/UM10204.pdf}
 
 \bibitem{drv8871} Texas Instruments, ``DRV8871 3.6-A brushed DC motor driver with internal current sense,'' datasheet. [Online]. Available: \url{https://www.ti.com/lit/ds/symlink/drv8871.pdf}
 
