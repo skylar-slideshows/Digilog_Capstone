@@ -118,7 +118,7 @@ It is important to note that different elements within a recording will require 
 
 The equipment used for music mixing can broadly sorted into two categories. Analog sound processing units utilize amplifiers, envelope detectors, filters, and other similar circuits made of real passive components and op-amps to process the signal directly in its analog form. Digital processors, on the other hand, can be software based and use digital signal processing (DSP) to produce similar effects on audio after it has been converted to a digital representation.
 
-While in many other areas, analog processing has been phased out on account of its complexity and expense, analog equipment is still widely used in music mixing because of its perceived better sound and its enhanced ergonomics. In a 2019 study (https://aes.org/publications/elibrary/elibrary-page/) published by the Audio Engineering Society, listeners had a small, but measurable preference for songs mixed on analog hardware even when they didn't know which version was which, with a split up to 79\% preferring a song's analog mix. A large proportion of mixing engineers today still use analog processors in conjunction with DSP in "hybrid" workflows (https://www.taylorfrancis.com/chapters/edit/10.4324/9781351016711-12/mixing-beyond-box-alex-stevenson). 
+While in many other areas, analog processing has been phased out on account of its complexity and expense, analog equipment is still widely used in music mixing because of its perceived better sound and its enhanced ergonomics. In a 2019 study \cite{chambers2019} published by the Audio Engineering Society, listeners had a small, but measurable preference for songs mixed on analog hardware even when they didn't know which version was which, with a split up to 79\% preferring a song's analog mix. A large proportion of mixing engineers today still use analog processors in conjunction with DSP in "hybrid" workflows \cite{stevenson2019}. 
 
 The question of which is truly "better," and the question of whether DSP can truly replicate analog processing without noticeable differences is beyond the scope of this project. We simply want to recognize that there remains a large demand for analog sound processing, despite its drawbacks when compared to digital processing. 
 
@@ -132,21 +132,85 @@ Perhaps the largest drawback of analog music processing is that of recall. The h
     \centering
     \includegraphics[width=0.4\textwidth]{images/recall2.jpg}
 
-    \caption{One page of a filled-out recall sheet (https://www.soundonsound.com/techniques/inside-track-bruce-springsteen-letter-you)}
+    \caption{One page of a filled-out recall sheet \cite{tingen2021}}
+    \label{fig:recall-sheet}
 \end{figure}
+
+Even then, a recall is never exact. Knob positions are matched by eye to a drawing or a photo, so a recalled mix is only ever close to the original. This is a big part of why so many engineers now mix partly or entirely ``in the box'' on a computer, where every setting is saved with the session: clients expect fast revisions, and budgets no longer cover the time a manual recall takes \cite{stevenson2019}. What they give up is the analog sound and the hands-on control surface they would rather be using.
 
 \subsubsection{Existing Products}
 
+Consoles that solve the recall problem by putting analog circuitry under digital control are not new, but they have only ever existed at the top of the market. The Harrison Series Ten of 1985 was the first totally automated console, with its analog signal path under digital control \cite{harrison_seriesten}. In the 1990s, Euphonix sold the CS2000 and CS3000 as ``digitally controlled analog'' mixing systems, with gain elements of 4096 linear steps and a SnapShot Recall feature that resets the whole console \cite{euphonix_manual}. Today, the AMS Neve Genesys has digitally controlled analog EQ and dynamics with MDAC-based faders \cite{neve_genesys}, and SSL's newest flagship, the Oracle, recalls a whole session in a few seconds \cite{sos_oracle}.
+
+What the current products have in common is how the digital control is done. Their gain elements are multiplying DACs (MDACs) or similar switched-resistor networks (Section~\ref{sec:vca-vs-mdac}), and a console needs hundreds of them. That keeps the price in commercial-studio territory. Table~\ref{tab:products} shows the choice a buyer has today. A large-format analog console without recall costs less than half as much as one with it, and the digitally controlled analog gear that a home studio could afford is limited to single processors like the Bettermaker Mastering Equalizer, which is one stereo EQ.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{@{}lllr@{}}
+        \toprule
+        Product & Description & Instant recall & US price \\
+        \midrule
+        SSL Origin 32 \cite{sweetwater_origin} & 32-channel analog console & No & \$59,999 \\
+        SSL Oracle 24 \cite{sos_oracle} & 24-channel analog console & Yes & \$149,999 \\
+        Bettermaker Mastering Equalizer \cite{vk_bettermaker} & One stereo analog EQ & Yes & \$3,929 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Examples of current analog mixing products (US prices, December 2026).}
+    \label{tab:products}
+\end{table}
 
 \subsubsection{Problem Statement}
+
+Analog mixing is still in demand, but an analog mix lives in the physical positions of hundreds of controls, so saving and recalling it is slow, manual and inexact. The consoles that solve this are priced for large commercial studios. There is no analog mixing console with instant, exact recall at a price that a small studio or a serious hobbyist could consider, and the standard way of building one makes that price hard to reach.
 
 \subsection{Proposed Solution}
 
 \subsubsection{Substituting the Potentiometer}
 
+A potentiometer does two jobs at once. Its wiper position stores the setting, and its resistance applies that setting to the audio. Recall is hard because these two jobs are stuck inside the same mechanical part. Our solution is to split them up (Figure~\ref{fig:system}).
+
+The storing job goes to a microcontroller. The user turns an endless rotary encoder, and the microcontroller keeps the value in memory, where it can be saved to a file, loaded back, or changed by automation. The applying job goes to a voltage-controlled amplifier (VCA), an analog gain element whose gain is set by a DC control voltage. A DAC sits between the two and turns each stored number into a control voltage. The audio stays analog from input to output. The only things that cross over from the digital side are slow, filtered DC voltages and a few logic lines for switches.
+
+\begin{figure}[H]
+    \centering
+    % \includegraphics[width=0.9\textwidth]{images/system_diagram.png}
+    \fbox{\parbox[c][3cm][c]{0.8\textwidth}{\centering
+        Placeholder: system diagram of one channel --- encoders, faders, STM32, DACs and
+        shift registers on the digital side; input, EQ, sends and pan/fader cards on the analog side}}
+    \caption{One channel of the console. Control voltages and logic lines are the only signals that cross from the digital side to the analog side.}
+    \label{fig:system}
+\end{figure}
+
+Gain is the obvious thing to control this way, but a VCA can stand in for almost any potentiometer in a console. Inside a filter, a VCA in front of each integrator sets the cutoff frequency and another sets the Q, which is how our equalizer is built (Section~\ref{sec:eq}).
+
 \subsubsection{VCAs vs. MDACs}
+\label{sec:vca-vs-mdac}
 
+There are two practical ways to put an analog gain under digital control \cite{hebert1994}. The first is the multiplying DAC (MDAC), a resistor ladder with digitally controlled switches. The audio is fed into its reference input, and the output is the input scaled by the digital code $D$:
+\begin{equation}
+    V_\text{out} = -V_\text{in}\,\frac{D}{2^{N}}, \qquad D \in \{0,\dots,2^{N}-1\}
+    \label{eq:mdac}
+\end{equation}
+The signal only passes through resistors and switches, so an MDAC is very clean, which is why the existing recallable consoles use them. The downsides are practical. The gain steps are linear, so a 12-bit part that is fine near full scale has only a handful of codes left at $-60$~dB, and practical designs need 16 bits. Every code change is a small jump in level. A digital bus has to be routed to every gain element, right next to the audio. And they are expensive when a console needs hundreds of them.
 
+The second way is the VCA, whose gain in decibels is proportional to a DC control voltage (Section~\ref{sec:vca}). The control voltage can be low-pass filtered, so gain changes are smooth, and it can be generated on a separate board, so no digital signals come near the audio at all. One inexpensive 12-bit DAC channel covers the whole range evenly in dB, and VCAs come four to a chip for a few dollars. What a VCA gives up is that the audio passes through a transistor gain cell, which adds some noise and distortion, and its gain drifts with temperature. Most of our analog design effort went into those two problems. Table~\ref{tab:vca-mdac} sums up the trade.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+         & MDAC & VCA \\
+        \midrule
+        Control law & linear steps & linear in dB, continuous \\
+        Control signal & digital bus at every gain element & one filtered DC voltage \\
+        Signal path & resistors and switches & transistor gain cell \\
+        Temperature drift & negligible & 0.33\,\%/K, compensated \\
+        Cost per gain element (Section~\ref{sec:cost}) & about \$10 & about \$1 \\
+        \bottomrule
+    \end{tabular}
+    \caption{MDAC and VCA as digitally controlled gain elements.}
+    \label{tab:vca-mdac}
+\end{table}
 
 \subsection{Scope and Design Goals}
 
@@ -157,27 +221,75 @@ Our goal is to demonstrate full digital control of gain-related and frequency-re
 \section{Analog Design}
 
 \subsection{Analog Systems Overview}
+\label{sec:analog-overview}
 
+The console is built in ``buckets'' of four channels. Each bucket has one analog routing board, which works like a motherboard, and each channel on it has slots for five small plug-in cards: input, EQ, sends, pan/fader, and a compressor sidechain card that is not fitted yet (Figure~\ref{fig:cards}, Section~\ref{sec:future-comp}). Splitting the channel up this way meant each circuit could be designed, tested and fixed on its own, and a bad card can be swapped in seconds. Four buckets make the full 16 channels. Their mix and aux buses are chained together with ribbon cables and end at the master section.
 
+The signal enters at the input card, where the source is selected and the input gain is set. It then passes through the four-band EQ, the sends card taps it off to four auxiliary buses, and the pan/fader card sets its level and position on the stereo mix bus. An insert point for outboard gear can be switched in before or after the EQ. All of it runs on $\pm15$~V rails.
+
+No knob touches the audio. Every continuous setting is a control voltage (CV) from a DAC into a VCA, and every switch setting is a logic line into an analog switch or relay. Table~\ref{tab:cv-count} lists every control voltage on a channel. There are 19 in use, and a twentieth DAC output is reserved for the compressor, which makes 320 DAC outputs for the whole console. Full schematics of the circuits described in this chapter are in the Appendix.
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}[b]{0.34\textwidth}
+        \centering
+        \includegraphics[width=\linewidth,angle=180,origin=c]{images/photos/routing_cards.jpg}
+    \end{minipage}\hspace{0.05\textwidth}
+    \begin{minipage}[b]{0.425\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/photos/motherboard_cards.jpg}
+    \end{minipage}
+    \caption{Left: plug-in analog cards for one bucket (four channels) during assembly. The longer cards are the EQs. Right: a routing board with its cards plugged in.}
+    \label{fig:cards}
+\end{figure}
+
+\begin{table}[H]
+    \centering
+    \footnotesize
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}rllllll@{}}
+        \toprule
+        \# & Control voltage & VCA & Sets & DAC range & Parameter range & Law vs.\ DAC voltage \\
+        \midrule
+        \multicolumn{7}{@{}l}{\textit{Input card}} \\
+        1 & Input gain & AS2180 & gain & 0.92--2.05 V & $-30$ to $+27$ dB & dB-linear, $+50.4$ dB/V \\
+        \midrule
+        \multicolumn{7}{@{}l}{\textit{EQ card}} \\
+        2 & LF frequency & SSI2164 ($\times2$) & frequency & 0.05--2.00 V & 65--550 Hz & exponential, $+0.51$ V/oct \\
+        3 & LF gain & AS2180 & gain & 0--2.01 V & 0 to $\pm15$ dB & dB-linear, $+43.8$ dB/V \\
+        4 & LMF frequency & SSI2164 ($\times2$) & frequency & 0.05--2.00 V & 180 Hz--2.5 kHz & exponential, $+0.51$ V/oct \\
+        5 & LMF Q & SSI2164 ($\times2$) & $Q$ & 1.97--0.03 V & 0.5--5 & exponential, $-1.94$ V/decade \\
+        6 & LMF gain & AS2180 & gain & 0--2.01 V & 0 to $\pm15$ dB & dB-linear, $+43.8$ dB/V \\
+        7 & HMF frequency & SSI2164 ($\times2$) & frequency & 0.06--2.01 V & 500 Hz--7 kHz & exponential, $+0.51$ V/oct \\
+        8 & HMF Q & SSI2164 ($\times2$) & $Q$ & 1.97--0.03 V & 0.5--5 & exponential, $-1.94$ V/decade \\
+        9 & HMF gain & AS2180 & gain & 0--2.01 V & 0 to $\pm15$ dB & dB-linear, $+43.8$ dB/V \\
+        10 & HF frequency & SSI2164 ($\times2$) & frequency & 0.04--2.03 V & 1.5--13 kHz & exponential, $+0.51$ V/oct \\
+        11 & HF gain & AS2180 & gain & 0--2.01 V & 0 to $\pm15$ dB & dB-linear, $+43.8$ dB/V \\
+        \midrule
+        \multicolumn{7}{@{}l}{\textit{Sends card}} \\
+        12 & Send 1 left & SSI2164 & gain & 0--2.05 V & $-83$ to $+10$ dB & dB-linear, $+45.4$ dB/V \\
+        13 & Send 1 right & SSI2164 & gain & 0--2.05 V & $-83$ to $+10$ dB & dB-linear, $+45.4$ dB/V \\
+        14 & Send 2 left & SSI2164 & gain & 0--2.05 V & $-83$ to $+10$ dB & dB-linear, $+45.4$ dB/V \\
+        15 & Send 2 right & SSI2164 & gain & 0--2.05 V & $-83$ to $+10$ dB & dB-linear, $+45.4$ dB/V \\
+        16 & Send 3 (mono) & SSI2164 & gain & 0--2.05 V & $-83$ to $+10$ dB & dB-linear, $+45.4$ dB/V \\
+        17 & Send 4 (mono) & SSI2164 & gain & 0--2.05 V & $-83$ to $+10$ dB & dB-linear, $+45.4$ dB/V \\
+        \midrule
+        \multicolumn{7}{@{}l}{\textit{Pan/fader card}} \\
+        18 & Fader and pan, left & THAT 2180A & gain & 0--2.05 V & $+11.9$ to $-39.1$ dB & dB-linear, $-24.9$ dB/V \\
+        19 & Fader and pan, right & THAT 2180A & gain & 0--2.05 V & $+11.9$ to $-39.1$ dB & dB-linear, $-24.9$ dB/V \\
+        \bottomrule
+    \end{tabular*}
+    \caption{The 19 control voltages of one channel, with the nominal laws used by the firmware. ``dB-linear'' means the gain in decibels is proportional to the voltage, so the gain itself is exponential. A negative slope means that more voltage gives less of the parameter. Each EQ gain CV sets the level $g$ of its band in Eq.~\eqref{eq:eq-boostcut}, and a logic line chooses boost or cut. On the input gain, 0 V is mute.}
+    \label{tab:cv-count}
+\end{table}
 
 \subsection{Voltage Controlled Amplifiers}
 \label{sec:vca}
-% ----------------------------------------------------------------------------
-% [PROSE] Opening -- sketch:
-%   - Every gain in the console is set by a DC control voltage from the digital
-%     side; the audio never passes through a digital stage.
-%   - Pan/fader module used to introduce the basics: two identical VCAs, one
-%     control voltage each, so the VCA and its temperature behavior can be
-%     shown without extra circuitry. EQ, input and compressor modules reuse this.
-%   - Part: THAT2180A (Blackmer log-antilog cell): dB-linear control,
-%     >120 dB dynamic range, 0.005 % THD typ., pre-trimmed. [cite datasheet]
-%   - One sentence on the module path (input buffer -> insert switching ->
-%     two VCAs -> I/V -> balanced bus drivers), point to Fig.~\ref{fig:vca-stage}.
-% ----------------------------------------------------------------------------
 The most fundamental part of an audio mixer is control of each individual channels' gain before summing to the final stereo signal. To implement gain control that can be remote controlled by a voltage, voltage controlled amplifiers (VCAs) were used. Two VCAs were actually used on every channel. Since we aim to build a stereo mixer, the two VCAs feed the left and right summing channel of the mix bus, respectively. Each channel's two VCAs may be given different gain control voltages (CVs) to pan the channel's audio in the stereo field. For example, if a channel's left VCA had a CV to attenuate by -90dB (basically muted) and the right VCA had the CV to add 6dB of gain, that channel's audio would sound like it was coming from the right speaker after summing. To implement the regular fader behavior, which changes the gain of the left and right side together, both the left and right control voltages would be scaled together to change gain equally in both channels.
 
-The specific VCA we picked for this purpose was the THAT 2180 from the Massachusetts-based THAT Corporation. It is the industry standard VCA for high fidelity audio performance. This is due to its total harmonic distortion (THD) of just 0.005\% (for the 'A' grade 2180s), which is extremely low for a VCA. Additionally, it uses a Blackmer gain cell, which has a logarithmic gain curve, allowing control voltage and decibel gain to coincide linearly. Unfortunately, in September 2026, halfway through the design of the project, THAT Corporation announced it was discontinuing its legendary 2180 series, sending shockwaves through the audio electronics community. Frantically, we bought 32 of the 'A' grade THAT 2180s to use for this purpose, but the rest of the analog systems use clones of the THAT 2180 (Alfa RPAR AS2180, which from our tests, seems to have nearly as good performance as the genuine 'A' grade 2180s) or the SSI2164 VCA.
+The specific VCA we picked for this purpose was the THAT 2180 from the Massachusetts-based THAT Corporation \cite{that2180}. It is the industry standard VCA for high fidelity audio performance. This is due to its total harmonic distortion (THD) of just 0.005\% (for the 'A' grade 2180s), which is extremely low for a VCA. Additionally, it uses a Blackmer gain cell, which has a logarithmic gain curve, allowing control voltage and decibel gain to coincide linearly. Unfortunately, in September 2026, halfway through the design of the project, THAT Corporation announced it was discontinuing its legendary 2180 series \cite{that_eol}, sending shockwaves through the audio electronics community. Frantically, we bought 32 of the 'A' grade THAT 2180s to use for this purpose, but the rest of the analog systems use clones of the THAT 2180 (Alfa RPAR AS2180 \cite{as2180}, which from our tests, seems to have nearly as good performance as the genuine 'A' grade 2180s) or the SSI2164 VCA \cite{ssi2164}.
 
+The pan/fader card is the simplest place to see how a VCA is used, so we use it here to explain the basics. The input, EQ and sends cards reuse the same ideas. On this card, the signal passes through the insert switch and into the two VCAs, and each VCA is followed by a current-to-voltage converter and a balanced driver for the mix bus (Figure~\ref{fig:vca-stage}, with the full schematic in Figure~\ref{fig:app-panfader}).
 
 \begin{figure}[H]
     \centering
@@ -190,11 +302,7 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 \end{figure}
 
 \paragraph{Current-mode operation.}
-% [PROSE] sketch:
-%   - Current in, current out: pins 1 and 8 sit at virtual ground.
-%   - R_in turns the input voltage into a current; an op-amp I/V converter turns
-%     the output current back into a voltage. Overall path is non-inverting.
-%   - With R_f = R_in the stage is unity gain when the cell is at 0 dB.
+The 2180 is a current-in, current-out device, and its input and output pins both sit at virtual ground. A resistor $R_\text{in}$ turns the input voltage into a current, and an op-amp turns the output current back into a voltage. With $R_f = R_\text{in}$, the stage has unity gain when the VCA is set to 0 dB.
 \begin{equation}
     I_\text{in} = \frac{V_\text{in}}{R_\text{in}}, \qquad
     I_\text{out} = A_I\, I_\text{in}, \qquad
@@ -205,14 +313,7 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 \end{equation}
 
 \paragraph{Exponential gain control.}
-% [PROSE] sketch:
-%   - The cell logs the input current across matched junctions, adds the control
-%     voltage, and antilogs it back. [cite THAT DN128 / Hebert, AES 1995]
-%   - Gain is exponential in the control voltage, i.e. linear in dB.
-%   - kappa comes from kT/q; datasheet value 6.1 mV/dB at a die temperature of
-%     about 35 C.
-%   - E_C+ carries the fader/pan CV here; E_C- is grounded (the compressor CV
-%     enters there in a later module).
+Inside, the gain cell takes the logarithm of the input current, adds the control voltage, and takes the antilog \cite{that2180}. The current gain is therefore exponential in the control voltage, or in other words linear in decibels, at about 6.1 mV per dB. The fader and pan CV goes into the positive control port $E_{C+}$. The negative port $E_{C-}$ works the same way with the opposite sign, and it is reserved for the compressor so that gain reduction simply adds to the fader setting in dB (Section~\ref{sec:future-comp}).
 \begin{equation}
     \begin{gathered}
     A_I = \exp\!\left(\frac{q\,(E_{C+}-E_{C-})}{2kT}\right)
@@ -224,11 +325,7 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 \end{equation}
 
 \paragraph{Temperature sensitivity.}
-% [PROSE] sketch:
-%   - kappa is proportional to absolute temperature (PTAT), so the dB gain scales
-%     by T0/T: a span error that pivots about 0 dB.
-%   - Example: -20 dB setting, +20 C warm-up -> about 1.3 dB error. This is what
-%     Section~\ref{sec:cv-buffer} compensates.
+The constant $\kappa$ is proportional to absolute temperature, so for a fixed control voltage the gain in dB scales as $T_0/T$. The error pivots around 0 dB and grows with the amount of gain or cut. A channel sitting at $-20$ dB drifts by about 1.3 dB when the VCA warms up by 20\,$^\circ$C, which is easy to hear in a mix and would make an exact recall impossible. Section~\ref{sec:tempco} shows how we cancel it.
 \begin{equation}
     G_\text{dB}(T) = G_\text{dB}(T_0)\,\frac{T_0}{T}
     \quad\Longrightarrow\quad
@@ -237,14 +334,7 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 \end{equation}
 
 \paragraph{Operating point.}
-% [PROSE] sketch:
-%   - Pin 5 is not a supply: R_SET sets the cell current (pin sits about four
-%     Vbe below ground). Datasheet rule: I_SET covers the peak signal currents
-%     plus 570 uA of bias. Worst case 0 dB with a 14 V peak: 0.70 mA in and out.
-%   - Control port must be driven from well under 50 ohm: base currents are
-%     signal-related, and 10 uV of audio at the port already gives 0.01 % THD.
-%     Hence op-amp drive plus a shunt RC snubber at the pin.
-%   - Remaining choices in Table~\ref{tab:vca-op}.
+Pin 5 of the 2180 is not a supply pin. A resistor $R_\text{SET}$ from it to the negative rail sets the bias current of the gain cell, and the datasheet rule is that this current has to cover the peak input and output signal currents plus 570~$\mu$A \cite{that2180}. Our worst case is 0 dB of gain with a 14 V peak signal, which is 0.70 mA in and 0.70 mA out. The control port also has to be driven from a very low impedance, because any audio that leaks onto it modulates the gain and shows up as distortion. Each port is therefore driven directly by an op-amp, with a small RC snubber at the pin. The remaining component choices are in Table~\ref{tab:vca-op}.
 \begin{equation}
     I_\text{SET} = \frac{V_\text{pin5}-V_{EE}}{R_\text{SET}}
     = \frac{-2.85\,\mathrm{V}+15\,\mathrm{V}}{5.1\,\mathrm{k}\Omega} = 2.38\,\mathrm{mA}
@@ -271,11 +361,7 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 \end{table}
 
 \paragraph{Pan and fader law.}
-% [PROSE] sketch:
-%   - Constant-power pan: the sum of squares is constant, so a source keeps its
-%     loudness across the stereo field; -3.01 dB per side at centre.
-%   - Because the VCA is dB-linear, fader and pan simply add in the control
-%     domain: no multiplier, one CV per channel, computed in firmware.
+We use a constant-power pan law. The left and right gains follow a cosine and a sine, so their powers always add up to the same total and a source keeps its loudness as it moves across the stereo field. At the center, each side is 3.01 dB down. Because the VCAs are linear in dB, fader and pan simply add in the control domain. The firmware works out one gain in dB for each side, and no separate pan circuit is needed.
 \begin{gather}
     g_L = G\cos\!\left(\tfrac{\pi\theta}{2}\right), \qquad
     g_R = G\sin\!\left(\tfrac{\pi\theta}{2}\right), \qquad
@@ -288,59 +374,42 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 
 \subsubsection{Control Voltage Buffering}
 \label{sec:cv-buffer}
-% ----------------------------------------------------------------------------
-% [PROSE] Opening -- sketch:
-%   - One op-amp stage per channel has four jobs: (1) map the DAC range onto the
-%     VCA's useful control range, (2) drive the control port from a low
-%     impedance, (3) filter DAC steps and noise (ripple on E_C modulates the
-%     audio), (4) cancel the PTAT drift of Eq.~\eqref{eq:vca-tempco}.
-%   - Topology: inverting multiple-feedback (MFB) low-pass fed by a small
-%     network -- DAC current, an offset current from a -2.5 V reference, and
-%     an NTC thermistor. Fig.~\ref{fig:cv-buffer}, values in
-%     Table~\ref{tab:cv-values}.
-%   - Why MFB: inverting (the sign needed), good rejection far above the
-%     corner, scaling and filtering in one stage.
-% ----------------------------------------------------------------------------
+
+A DAC cannot drive a VCA's control port directly. One op-amp stage per control voltage does four jobs: it maps the DAC's range onto the few hundred millivolts the control port needs, it drives the port from a low impedance, it filters out DAC steps and digital noise, and it cancels the VCA's temperature drift. Figure~\ref{fig:cv-steps} builds the circuit up one job at a time, and Figure~\ref{fig:cv-buffer} is the finished buffer, with its values in Table~\ref{tab:cv-values}. We used an inverting multiple-feedback (MFB) low-pass because it scales and filters with a single op-amp (an OPA2197 \cite{opa2197}) and keeps rejecting noise far above its corner frequency.
 
 \begin{figure}[H]
     \centering
-    % \includegraphics[width=0.8\textwidth]{figures/cv_buffer.pdf}
-    \fbox{\parbox[c][4.5cm][c]{0.8\textwidth}{\centering
-        Placeholder: CV buffer --- DAC input, $R_\text{cv}$ + trim,
-        $R_\text{off}$ to $-2.5$ V, $R_p \parallel R_\text{NTC}$,
-        MFB ($R_2$, $R_3$, $C_1$, $C_2$), OPA2197, snubber at $E_{C+}$}}
-    \caption{Control voltage buffer for one VCA.}
-    \label{fig:cv-buffer}
+    \begin{minipage}[b]{0.47\textwidth}
+        \centering
+        \includegraphics[width=0.82\linewidth]{images/cv_buffer_1_scaler}\\
+        {\small (a) Scale and offset}
+    \end{minipage}\hfill
+    \begin{minipage}[b]{0.47\textwidth}
+        \centering
+        \includegraphics[width=0.95\linewidth]{images/cv_buffer_2_tempcomp}\\
+        {\small (b) Temperature compensation}
+    \end{minipage}
+
+    \vspace{0.5cm}
+    \begin{minipage}[b]{0.47\textwidth}
+        \centering
+        \includegraphics[width=0.9\linewidth]{images/cv_buffer_3_multifb}\\
+        {\small (c) Multiple-feedback low-pass}
+    \end{minipage}\hfill
+    \begin{minipage}[b]{0.47\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/cv_buffer_4_full}\\
+        {\small (d) All three combined}
+    \end{minipage}
+    \caption{The CV buffer built up in steps. (a) An inverting amplifier sums the DAC current with an offset current from the $-2.5$ V reference. (b) A thermistor network changes how much of that current reaches the op-amp. (c) The low-pass filter, drawn with its input network reduced to a Th\'evenin source. (d) The complete circuit.}
+    \label{fig:cv-steps}
 \end{figure}
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.5\textwidth]{images/cv_buffer_1_scaler} 
-\caption{TEST}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.5\textwidth]{images/cv_buffer_2_tempcomp} 
-\caption{TEST}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.5\textwidth]{images/cv_buffer_3_multifb} 
-\caption{TEST}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.5\textwidth]{images/cv_buffer_4_full} 
-\caption{TEST}
-\end{figure}
-
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.7\textwidth]{images/cv_buffer_5_final} 
-\caption{The trim potentiometer on the left is ONLY to calibrate temperature scaling during assembly, and it is not accessible to the end user.}
+\includegraphics[width=0.62\textwidth]{images/cv_buffer_5_final} 
+\caption{The CV buffer as built, here for the left VCA of the pan/fader card. The trim potentiometer on the left is ONLY to calibrate temperature scaling during assembly, and it is not accessible to the end user.}
+\label{fig:cv-buffer}
 \end{figure}
 
 \begin{table}[H]
@@ -363,23 +432,15 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 \end{table}
 
 \paragraph{DAC.}
-% [PROSE] sketch:
-%   - MCP4728, internal 2.048 V reference at gain 2: 1 mV per code, and the
-%     scale no longer depends on the 5 V rail.
+The control voltages come from MCP4728 four-channel 12-bit DACs \cite{mcp4728}. We run them from their internal 2.048 V reference at a gain of 1, which gives 0.5 mV per code and a scale that does not depend on the supply rail.
 \begin{equation}
-    V_\text{DAC} = \frac{2V_\text{REF}}{4096}\,n = n \times 1\,\mathrm{mV}, \qquad
+    V_\text{DAC} = \frac{V_\text{REF}}{4096}\,n = n \times 0.5\,\mathrm{mV}, \qquad
     V_\text{REF} = 2.048\,\mathrm{V}, \quad n \in \{0,\dots,4095\}
     \label{eq:dac}
 \end{equation}
 
 \paragraph{DC transfer.}
-% [PROSE] sketch:
-%   - Replace the DAC and offset branches by their Thevenin equivalent; Z_t is
-%     in series, so the MFB sees one input resistor R_1.
-%   - The node between Z_t and the MFB stays at 0 V DC (C_1 blocks DC and R_2
-%     returns to the virtual ground), so the DC gain is simply -R_3/R_1.
-%   - D is the fraction of the source current that reaches the MFB -- the
-%     quantity the thermistor adjusts.
+To find the DC gain, we replace the DAC branch and the offset branch (which runs to an ADR5041 reference \cite{adr5041}) with their Th\'evenin equivalent. The thermistor network $Z_t$ is in series with it, so the filter sees a single input resistor $R_1$. The node between $Z_t$ and the filter sits at 0 V DC, so the DC gain is simply $-R_3/R_1$. The factor $D$ is the fraction of the source current that reaches the filter, and it is the quantity the thermistor adjusts.
 \begin{gather}
     R_\text{th} = R_\text{cv} \parallel R_\text{off}, \qquad
     V_\text{th} = R_\text{th}\left(\frac{V_\text{DAC}}{R_\text{cv}} - \frac{V_\text{ref}}{R_\text{off}}\right), \qquad
@@ -391,8 +452,7 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
     D = \frac{R_\text{th}}{R_\text{th}+Z_t}
     \label{eq:cv-dc}
 \end{gather}
-% [PROSE] sketch: with Table~\ref{tab:cv-values} at 25 C, Z_t = 21.1 k and
-%   D = 0.841; give the resulting map.
+With the values in Table~\ref{tab:cv-values} at 25\,$^\circ$C, $Z_t = 21.1$ k$\Omega$ and $D = 0.841$, which gives the following map from DAC voltage to gain.
 \begin{equation}
     E_{C+} = 72.3\,\mathrm{mV} - 0.1518\,V_\text{DAC}
     \quad\Longrightarrow\quad
@@ -401,23 +461,19 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 \end{equation}
 
 \paragraph{Code mapping.}
-% [PROSE] sketch:
-%   - Firmware applies the pan law (Eq.~\eqref{eq:panlaw-db}), then inverts
-%     Eq.~\eqref{eq:cv-numeric} per channel. 0.025 dB per code.
-%   - 0 V gives +12 dB and full scale about -90 dB, used as mute; the DAC's
-%     power-up code is stored as 4095 so the board starts silent.
+The firmware applies the pan law of Eq.~\eqref{eq:panlaw-db} and then inverts Eq.~\eqref{eq:cv-numeric} for each side. The control is inverted on purpose: code 0 is the maximum gain of $+11.9$ dB, full scale is about $-39$ dB, and one code is about 0.012 dB. The DACs' stored power-up code is 4095, so the console starts at minimum gain. A muted channel, or a fader pulled all the way down, is disconnected from the mix bus by an analog switch (Section~\ref{sec:mixbus}), so mute is a real disconnect and does not depend on VCA attenuation.
 \begin{equation}
-    n = \frac{72.3\,\mathrm{mV} - \kappa\,G_\text{dB}}{0.1518 \times 1\,\mathrm{mV}}
+    n = \frac{72.3\,\mathrm{mV} - \kappa\,G_\text{dB}}{0.1518 \times 0.5\,\mathrm{mV}}
     \label{eq:code}
 \end{equation}
 
 \begin{table}[H]
     \centering
-    \begin{tabular}{@{}lccccccc@{}}
+    \begin{tabular}{@{}lcccccccc@{}}
         \toprule
-        $G_\text{dB}$ & $+11.9$ & $+6$ & $0$ & $-3.01$ & $-20$ & $-70$ & $-90$ \\
+        $G_\text{dB}$ & $+11.9$ & $+6$ & $0$ & $-3.01$ & $-10$ & $-20$ & $-30$ & $-39.1$ \\
         \midrule
-        $n$ & 0 & 235 & 476 & 597 & 1280 & 3290 & 4095 \\
+        $n$ & 0 & 470 & 953 & 1194 & 1756 & 2560 & 3364 & 4095 \\
         \bottomrule
     \end{tabular}
     \caption{Example codes from Eq.~\eqref{eq:code} (nominal, before calibration).}
@@ -425,13 +481,7 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 \end{table}
 
 \paragraph{Filtering.}
-% [PROSE] sketch:
-%   - Second-order low-pass smooths the 1 mV steps (zipper noise) and removes
-%     digital noise before it reaches the control port.
-%   - Q < 0.5 on purpose: no overshoot, since an overshooting CV is an
-%     overshooting gain.
-%   - Attenuation: -22 dB at 1 kHz, -40 dB at 3 kHz, -61 dB at 10 kHz.
-%   - C_2 returns to the -2.5 V reference, which is an AC ground.
+The second-order low-pass smooths the 0.5 mV DAC steps, so a moving fader glides and does not produce ``zipper'' noise, and it keeps digital noise off the control port. We set $Q$ below 0.5 on purpose so the control voltage never overshoots, since an overshooting control voltage is an overshooting gain. The filter is 22 dB down at 1 kHz, 40 dB down at 3 kHz, and 61 dB down at 10 kHz. $C_2$ returns to the $-2.5$ V reference, which is an AC ground.
 \begin{gather}
     \frac{E_{C+}(s)}{V_\text{th}(s)} = -\frac{R_3}{R_1}\,
     \frac{1}{1 + sC_1\!\left(R_2 + R_3 + \frac{R_2R_3}{R_1}\right) + s^2R_2R_3C_1C_2}
@@ -441,16 +491,12 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
     \label{eq:mfb-f0q}
 \end{gather}
 
-\paragraph{Temperature compensation.}
-% [PROSE] sketch:
-%   - From Eq.~\eqref{eq:vca-law}: to hold a dB setting, the control voltage
-%     must itself grow in proportion to absolute temperature.
-%   - E_C+ is proportional to D, and D depends on temperature only through Z_t,
-%     so it is enough to make D PTAT (Eq.~\eqref{eq:dD}).
-%   - The NTC is bent against the 2180 package so it follows the die; the pad
-%     R_p flattens the NTC's exponential so the slope holds over a useful range.
-%   - Two free parameters (R_p, R_th): set the slope at T_0 with
-%     Eq.~\eqref{eq:comp-cond}, then check the residual over the range.
+\subsubsection{Temperature Drift Compensation}
+\label{sec:tempco}
+
+From Eq.~\eqref{eq:vca-law}, holding a gain setting steady as the VCA warms up means the control voltage itself has to grow in proportion to absolute temperature (Eq.~\eqref{eq:ptat-req}). In the buffer, $E_{C+}$ is proportional to $D$, and $D$ depends on temperature only through the thermistor network $Z_t$. All we need is for $D$ to rise by 0.33\,\%/K (Eq.~\eqref{eq:dD}).
+
+An NTC thermistor is bonded against each VCA's package so that it follows the temperature of the die. Its resistance falls exponentially with temperature, which on its own is far too strong and too curved, so the parallel resistor $R_p$ flattens it out. That leaves two free values, $R_p$ and $R_\text{th}$, which we chose to satisfy Eq.~\eqref{eq:comp-cond} at $T_0 = 25\,^\circ$C.
 \begin{gather}
     E_{C+}(T) = E_{C+}(T_0)\,\frac{T}{T_0}
     \quad\Longrightarrow\quad
@@ -465,9 +511,7 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
     (1-D)\left|\frac{1}{Z_t}\frac{dZ_t}{dT}\right|_{T_0} = \frac{1}{T_0}
     \label{eq:comp-cond}
 \end{gather}
-% [PROSE] sketch: numbers at T_0 = 25 C below. Result: residual scale error
-%   0.39 % over 10--40 C (0.08 dB at -20 dB) against 1.3 dB uncompensated.
-%   Optional: plot of compensated vs uncompensated error over temperature.
+With the values in Table~\ref{tab:cv-values}:
 \begin{align}
     \left.\frac{dR_\text{NTC}}{dT}\right|_{T_0} &= -2.16\,\mathrm{k}\Omega/\mathrm{K}, &
     \frac{1}{Z_t}\frac{dZ_t}{dT} &= \frac{-436\,\Omega/\mathrm{K}}{21.1\,\mathrm{k}\Omega} = -2.07\,\%/\mathrm{K},
@@ -476,17 +520,10 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
     \frac{1}{D}\frac{dD}{dT} &= 0.159 \times 2.07\,\%/\mathrm{K} = 0.33\,\%/\mathrm{K}
     \label{eq:comp-numbers}
 \end{align}
-
-\subsubsection{Temperature Drift Compensation}
+On paper, this leaves a scale error of 0.39\,\% from 10 to 40\,$^\circ$C, which is 0.08 dB at a $-20$ dB setting, against 1.3 dB with no compensation. The same network is used on every VCA in the console, including the ones inside the EQ. The measured results are in Section 4.1.4.
 
 \paragraph{Calibration.}
-% [PROSE] sketch:
-%   - Remaining static errors: resistor tolerances, DAC reference (+/-2 %), DAC
-%     zero offset.
-%   - Span: the 20 k trimmer in series with R_cv (120--140 k, +/-7.7 %) sets the
-%     slope; it sits in the input leg so it barely affects the filter.
-%   - Zero: in firmware. Measure the gain at two codes after warm-up and
-%     interpolate, since the law is linear in dB.
+What is left are static errors from resistor tolerances and the DAC reference ($\pm2\,\%$). The 20 k$\Omega$ trimmer in series with $R_\text{cv}$ is set once during assembly. It adjusts $R_\text{th}$, and with it both the slope of the buffer and how strongly the thermistor acts. Any remaining offset is taken out in firmware. Because the law is a straight line in dB, measuring the gain at two codes after warm-up is enough to define it.
 \begin{equation}
     n(G_\text{dB}) = n_a + \left(G_\text{dB} - G_a\right)\frac{n_b - n_a}{G_b - G_a}
     \label{eq:cal}
@@ -494,21 +531,124 @@ The specific VCA we picked for this purpose was the THAT 2180 from the Massachus
 
 
 \subsection{Input Circuitry and Preamplifier}
+\label{sec:input}
+
+The input card has three front ends: an INA849 microphone preamplifier \cite{ina849} with a fixed gain of $+40$ dB (or $+20$ dB with a relay pad), an INA137 balanced line receiver \cite{ina137} at $-6$ dB, and a 1 M$\Omega$ buffer for instruments at $+6$ dB. An ADG1434 analog switch \cite{adg1434} selects the source, flips the polarity, and switches in a 90 Hz, 12 dB/octave low-cut filter. After that, a single AS2180 VCA sets the input gain, anywhere from fully off at 0 V up to about $+26$ dB. It uses the same CV buffer and thermistor as the fader VCAs (Figure~\ref{fig:input}, with the schematic in Figure~\ref{fig:app-input}).
+
+\begin{figure}[H]
+    \centering
+    \fbox{\parbox[c][2.5cm][c]{0.8\textwidth}{\centering
+        Placeholder: input card --- mic preamp, line receiver and instrument buffer,
+        source/polarity/low-cut switch, AS2180 gain VCA}}
+    \caption{Signal path of the input card.}
+    \label{fig:input}
+\end{figure}
+
+Using a fixed-gain preamp followed by a VCA was a deliberate choice. The usual way to make a preamp recallable is to switch its gain in steps with relays or a digitally controlled preamp chip. Here the preamp always runs at a gain where its noise is low, and all of the continuous control is done by a VCA, like everywhere else in the console.
+
+The $+48$ V phantom power for condenser microphones is switched by a solid-state relay and is interlocked in hardware. It needs two separate logic lines to be high, so a single stuck line or firmware bug cannot put 48 V onto a line or instrument input.
+
+Four channels of the console have the full input card. To save cost, the other twelve use a line-only build of the same board, with the microphone and instrument parts left off.
 
 \subsection{Channel Routing and Auxiliary Buses}
+\label{sec:routing}
+
+Switching on a channel is done with analog switches driven by logic lines. Each routing board carries a chain of 74HC595 shift registers \cite{hc595} that gives every channel 16 logic lines, for things like the input source, polarity, low-cut, EQ boost or cut, the insert, and the mix bus assignment. The registers power up with their outputs disabled, and pull-down resistors on the cards hold every switch in a safe state until the controller takes over.
+
+Each channel has an insert point, where an external processor can be patched into the signal path. A DRV135 balanced line driver \cite{drv135} sends the signal out, a balanced receiver brings it back, and an ADG1436 switch \cite{adg1436} chooses whether the channel continues from the direct signal or from the return. A second logic line moves the insert send before or after the EQ.
+
+The sends card feeds the four auxiliary (aux) buses, which are used for effects such as reverb or for headphone mixes. Sends 1 and 2 are stereo, and sends 3 and 4 are mono. An inverting buffer feeds seven cells of SSI2164 quad VCAs \cite{ssi2164}, each with its own temperature-compensated CV buffer (Figure~\ref{fig:app-sends}). The SSI2164 has the same dB-linear law as the 2180 with a larger scale factor,
+\begin{equation}
+    G_\text{dB} = -\frac{E_C}{33\,\mathrm{mV/dB}}
+    \label{eq:ssi-law}
+\end{equation}
+and each send covers $-83$ to $+10$ dB. Each VCA drives its bus wire through a 10 k$\Omega$ resistor, and the bus is summed at the virtual ground of an op-amp in the master section. The buses themselves are passive, so adding channels just adds resistors onto the same wire.
 
 \subsection{Voltage Controlled State Variable Filters and EQ Circuit}
+\label{sec:eq}
+
+The EQ card is the most complicated analog board in the console. It has four bands in series, each with $\pm15$ dB of gain. LF (65 to 550 Hz) and HF (1.5 to 13 kHz) switch between shelf and bell with a fixed $Q$ of 0.7. LMF (180 Hz to 2.5 kHz) and HMF (500 Hz to 7 kHz) are bells with a variable $Q$ from 0.5 to 5.
+
+Each band is a state variable filter (SVF): a summing amplifier followed by two integrators in a loop, which gives high-pass, band-pass and low-pass outputs all at once. In a normal SVF, a dual potentiometer sets the frequency by changing both integrator resistors together. Here, an SSI2164 VCA cell sits in front of each integrator and scales the current flowing into it (Figure~\ref{fig:svf}, with the schematic in Figure~\ref{fig:app-svf}). An integrator with a VCA of current gain $A_f$ in front of it behaves as
+\begin{equation}
+    V_\text{out} = -\frac{A_f}{sRC}\,V_\text{in}
+    \label{eq:vc-int}
+\end{equation}
+so the VCA gain multiplies the speed of the integrator, and the center frequency of the filter becomes
+\begin{equation}
+    f_0 = \frac{A_f}{2\pi RC}, \qquad A_f = 10^{-E_f/(20\,\cdot\,33\,\mathrm{mV})}
+    \label{eq:svf-f0}
+\end{equation}
+where $E_f$ is the frequency control voltage at the VCA. Because the VCA is exponential in its control voltage, so is the frequency. Equal steps of control voltage move the band by equal musical intervals, which is exactly how an EQ frequency knob should feel. All four bands use the same $R = 20$ k$\Omega$ and differ only in $C$, for example 15 nF for LF and 1.2 nF for HMF. On the two mid bands, two more VCA cells set the damping of the loop, which gives a voltage-controlled $Q$ while keeping the peak gain constant.
+
+\begin{figure}[H]
+    \centering
+    \fbox{\parbox[c][2.5cm][c]{0.8\textwidth}{\centering
+        Placeholder: one EQ band --- summer, two SSI2164-tuned integrators, $Q$ cells,
+        AS2180 amount VCA, boost/cut switch}}
+    \caption{One band of the EQ.}
+    \label{fig:svf}
+\end{figure}
+
+The band-pass output of the filter is
+\begin{equation}
+    H_\text{BP}(s) = \frac{\dfrac{s}{Q\,\omega_0}}{\dfrac{s^2}{\omega_0^2} + \dfrac{s}{Q\,\omega_0} + 1}, \qquad \omega_0 = 2\pi f_0
+    \label{eq:svf-bp}
+\end{equation}
+which has unity gain at $f_0$ for any $Q$. An AS2180 VCA with gain $g$ then sets how much of it is added back to the dry signal. For a cut, an ADG1436 switch moves the filter's input from the band's input to the band's output, which puts the same filter inside a feedback loop:
+\begin{equation}
+    H_\text{boost}(s) = 1 + g\,H_\text{BP}(s), \qquad
+    H_\text{cut}(s) = \frac{1}{1 + g\,H_\text{BP}(s)}, \qquad
+    g = 10^{|B|/20} - 1
+    \label{eq:eq-boostcut}
+\end{equation}
+where $B$ is the boost or cut in dB at the center frequency. The cut is the exact mirror image of the boost. With $g = 0$ the band is completely out of the signal, so the EQ powers up flat and an unused band adds nothing. In shelf mode, the LF and HF bands feed the amount VCA from a different output of the same filter.
+
+The SSI2164s are biased in class AB, which in simulation was about 8 dB quieter than class A with a band boosted. Ten thermistors on the card keep the frequencies and gains from drifting, in the same way as Section~\ref{sec:tempco}.
 
 \subsection{Mix Bus and Master Section}
+\label{sec:mixbus}
 
-\subsection{Channel Insert Routing Matrix}
+Each pan/fader card drives the stereo mix bus through an OPA1637 fully differential amplifier \cite{opa1637}, so the bus is balanced: four wires carrying L+, L$-$, R+ and R$-$. The bus runs through all four buckets to the master section on ribbon cables. Whatever noise it picks up along the way lands on both wires of a pair and cancels when they are subtracted. An ADG1412 switch \cite{adg1412} on the routing board connects each channel to the bus or takes it off, which is how mute and solo work.
+
+In the master section, each bus wire ends at the virtual ground of an OPA1612 summing amplifier \cite{opa1612}, and a second stage takes the difference of the two polarities to produce the left and right mix (Figure~\ref{fig:app-summers}). The four aux buses are summed the same way. The master section also has four stereo aux returns with AS2180 VCAs, a switchable master insert, DRV135 balanced line drivers for the main outputs, and a monitor section with source selection, dim, mute and mono switching, a headphone amplifier and LED meters (Figure~\ref{fig:app-meter}). The monitor volume knob is the only potentiometer in the audio path of the whole console. The listening level is not part of a mix, so it does not need to be recalled.
 
 \subsection{PCB Design Notes}
+\label{sec:analog-pcb}
+
+All of the analog boards were designed in KiCad and fabricated by JLCPCB. A few rules were followed on every card:
+
+\begin{itemize}
+    \item \textbf{Ground planes.} Each card is a four-layer board with two solid ground planes. The EQ card has six layers, three of them ground. This is in order to allow the return current paths of high speed signals to be allowed to form directly under their respective signal traces, stopping them from crosstalking with other signals by inductively coupling with other traces.  
+   \item \textbf{Control voltages.} CVs arrive as DC, are filtered right at the VCA they control, and are routed away from audio traces. Audio leaking into a control port is the main source of VCA distortion (Section 4.1.2).
+    \item \textbf{No digital signals on the cards.} The I2C buses stop at the DAC board. The only logic on the analog side is the shift registers on the routing board, and their outputs only move when a switch setting changes.
+    \item \textbf{Thermistors.} Each NTC thermistor is placed right against the VCA it compensates and bonded to its package, so the two stay at the same temperature.
+    \item \textbf{SSI2164 modules.} The SSI2164s sit on small castellated breakout boards that are soldered to the underside of the cards. These turned out to be the least reliable joints in the console (Section~\ref{sec:issues}).
+\end{itemize}
 
 \newpage
 \section{Digital Systems}
 
 \subsection{Digital Systems Overview}
+\label{sec:digital-overview}
+
+The digital side has one job: turn what the user does on the control surface into the control voltages and logic lines that the analog cards need, and remember all of it. It is built from five STM32G474 microcontrollers \cite{stm32g474}: one \emph{bucket controller} for each group of four channels, and one \emph{master controller} (Figure~\ref{fig:digital-arch}).
+
+A bucket controller looks after its four channel strips. It reads the ten encoders, the buttons and the motorized fader on each strip, drives their LED rings and screens, and writes the 80 control voltages for its four analog channels. Each channel gets its own I2C bus, carrying three MCP23017 port expanders for the controls and five MCP4728 DACs for the control voltages (Section 3.2). Every control value is stored as a 16-bit number, and the firmware holds a ``law'' for each control that converts it to a DAC code, such as the dB-linear fader law of Section~\ref{sec:cv-buffer} or the exponential frequency law of the EQ.
+
+The master controller ties the buckets together. It talks to each bucket over SPI, keeps a copy of every setting on the console, saves and loads mixes on an SD card, connects to a computer over USB, and runs the master section's own controls and a 7-inch screen.
+
+\begin{figure}[H]
+    \centering
+    \fbox{\parbox[c][4cm][c]{0.8\textwidth}{\centering
+        Placeholder: digital system block diagram --- computer (USB), master controller
+        (SD card, 7-inch screen, master controls), SPI link to four bucket controllers, each with
+        four I2C buses (MCP23017s and MCP4728s), LED chain, four screens and four faders}}
+    \caption{The digital system: one master controller and four bucket controllers.}
+    \label{fig:digital-arch}
+\end{figure}
+
+All five controllers run the FreeRTOS real-time kernel \cite{freertos}. On a bucket, each I2C bus has its own task that wakes about 1,500 times a second, reads the encoders and buttons, and writes out any control voltage that changed, so a knob movement reaches its DAC within a millisecond. Separate tasks refresh the LED chain 120 times a second, run the faders, and redraw the screens.
 
 \subsection{I2C Buses}
 \subsubsection{MCP23017 GPIO Expanders}
@@ -522,9 +662,9 @@ The control panel allows users to adjust the console’s settings through rotary
 
 \subsubsection{EC11 Rotary Encoders and Two-Bit Quadrature}
 
-EC11 continuous-rotation rotary encoders control parameters such as input gain, equalization, and pan. They can rotate indefinitely in either direction without mechanical stops. Turning a knob increases or decreases a stored value rather than setting it through a fixed physical position. Saved settings can therefore be restored without physically rotating the knobs. Thus, the knobs do not have markers on them to mark where their setting is, instead they are surrounded by a ring of LEDs that indicates the "position" and can be changed by the controller (see section 3.3.3).
+EC11 continuous-rotation rotary encoders \cite{ec11} control parameters such as input gain, equalization, and pan. They can rotate indefinitely in either direction without mechanical stops. Turning a knob increases or decreases a stored value rather than setting it through a fixed physical position. Saved settings can therefore be restored without physically rotating the knobs. Thus, the knobs do not have markers on them to mark where their setting is, instead they are surrounded by a ring of LEDs that indicates the "position" and can be changed by the controller (see section 3.3.3).
 
-For reading encoder movement, each encoder produces two digital signals, A and B. Their sequence of changes indicates the direction of rotation. The controller reads these signals through MCP23017 GPIO expanders (see section 3.2) and compares consecutive readings to determine the direction. If both signals change between readings, the transition is treated as invalid.
+For reading encoder movement, each encoder produces two digital signals, A and B. Their sequence of changes indicates the direction of rotation. The controller reads these signals through MCP23017 GPIO expanders \cite{mcp23017} (see section 3.2) and compares consecutive readings to determine the direction. If both signals change between readings, the transition is treated as invalid.
 
 Double pressing an encoder resets its parameter, while the master controller’s CTRL function allows finer adjustments. The software keeps values within their allowed ranges and updates the visual feedback.
 
@@ -533,9 +673,9 @@ Double pressing an encoder resets its parameter, while the master controller’s
 
 The motorized faders are designed to provide manual channel-level control and physically indicate recalled settings. The firmware reads each fader’s position as an analog voltage and converts it into a digital value for channel-level adjustment. To support automatic movement, the firmware compares the measured position with a target position and adjusts the motor’s direction and drive strength accordingly. Touch-detection logic disables the motor when the user touches the fader, allowing manual movement without resistance from the motor.
 
-There are essentially two control schemes for the fader. The first is when the controller updates the fader position from memory to reflect and physically represent channel gain. To do this, a simple feedback loop reads the wiper position with an onboard ADC (since the wiper runs along a linear resistive strip that has 3.3V applied on one end and 0V on the other). It then uses two GPIO pins per fader with a pulse width modulation (PWM) control scheme to move the motor back and forth through a DRV8871 H-bridge motor driver. This is the "recall" control scheme to "play back" saved fader moves.
+There are essentially two control schemes for the fader. The first is when the controller updates the fader position from memory to reflect and physically represent channel gain. To do this, a simple feedback loop reads the wiper position with an onboard ADC (since the wiper runs along a linear resistive strip that has 3.3V applied on one end and 0V on the other). It then uses two GPIO pins per fader with a pulse width modulation (PWM) control scheme to move the motor back and forth through a DRV8871 H-bridge motor driver \cite{drv8871}. This is the "recall" control scheme to "play back" saved fader moves.
 
-The second control scheme is activated for a specific fader whenever the user has their finger on the lever, which is detected using AT42QT1011 touch sensors. This activates the "write" mode which turns off motor power to the fader, allowing the user to move the fader manually. The fader then allows the user to "write" new fader moves by moving the fader themselves, which overwrites the fader data starting at the point the fader was first touched. The particular fader being user-controlled continues overwriting the existing data until the playback is stopped, even if the user removes their hand.
+The second control scheme is activated for a specific fader whenever the user has their finger on the lever, which is detected using AT42QT1011 touch sensors \cite{at42qt1011}. This activates the "write" mode which turns off motor power to the fader, allowing the user to move the fader manually. The fader then allows the user to "write" new fader moves by moving the fader themselves, which overwrites the fader data starting at the point the fader was first touched. The particular fader being user-controlled continues overwriting the existing data until the playback is stopped, even if the user removes their hand.
 
 
 
@@ -543,33 +683,103 @@ The second control scheme is activated for a specific fader whenever the user ha
 
 Each encoder has a 32-LED ring that shows its current value. The default display is a filled bar, with a single-point mode also available. For signed parameters such as gain and pan, the bar extends from the center in either direction. The center represents 0 dB for gain and the middle position for pan.
 
-Chained 74HCT595 shift registers control the LEDs without requiring a separate microcontroller pin for each light. The controller sends the display pattern through SPI using direct memory access (DMA), then applies it to the outputs with a latch signal. This allows the rings and button indicators to reflect the stored settings, including recalled values from just three GPIO pins (serial clock, data, and latch). A fourth output enable pin is used to vary the brightness through pulse width modulation (PWM).
+Chained 74HCT595 shift registers \cite{hct595} control the LEDs without requiring a separate microcontroller pin for each light. The controller sends the display pattern through SPI using direct memory access (DMA), then applies it to the outputs with a latch signal. This allows the rings and button indicators to reflect the stored settings, including recalled values from just three GPIO pins (serial clock, data, and latch). A fourth output enable pin is used to vary the brightness through pulse width modulation (PWM).
 
 For the entire bucket of 4 channels, there are a total of 60 button LEDs per channel and 40 knob rings, each with 32 LEDs. This gives 1340 LEDs total controlled by one shift register chain. There are actually 1344 bits sent out to update the LEDs in order to correctly align the bits with the shift registers (15 button LEDs per channel + 1 bit padding gives 16 bits which fits on two 74HCT595s exactly)
 
 
 \subsubsection{LCD Displays}
 
-The channel LCDs provide detailed feedback using 240 by 240-pixel screens with ST7789 display controllers. They show the channel number and name, input type, EQ curve, and pan position. The interface also includes temporary parameter readouts, red mute indicators, and yellow solo indicators. The EQ graph illustrates the stored settings; roughly what the EQ "should be" producing. It is not a measurement of the analog frequency response or a live audio spectrum.
+The channel LCDs provide detailed feedback using 240 by 240-pixel screens with ST7789 display controllers \cite{st7789}. They show the channel number and name, input type, EQ curve, and pan position. The interface also includes temporary parameter readouts, red mute indicators, and yellow solo indicators. The EQ graph illustrates the stored settings; roughly what the EQ "should be" producing. It is not a measurement of the analog frequency response or a live audio spectrum.
 
 The channel LCD screens operate on a shared 8-bit data bus using the common 8080 parallel data interface. While all four screens on one bucket's controller see the same data, four separate chip select pins choose which display is listening to the data being sent, allowing many displays to share relatively few pins.
 
-A separate LVGL-based interface on the master controller displays saved mixes and their versions on a larger LCD screen. While the individual channel screens provide local parameter feedback, the master screen supports mix management. The master screen uses a 16-bit wide parallel 8080 interface addressed using FMC. The hardware drivers for both types of display were taken from Github and were not written by us. (PLEASE FIND THE GITHUB LINKS AND CITE THEM)
+A separate LVGL-based \cite{lvgl} interface on the master controller displays saved mixes and their versions on a larger LCD screen. While the individual channel screens provide local parameter feedback, the master screen supports mix management. The master screen uses a 16-bit wide parallel 8080 interface addressed using FMC. The hardware drivers for both types of display were taken from Github and were not written by us \cite{libdriver_st7789, levetop_lt768}.
 
 
 \subsection{Saving of Console States}
+\label{sec:saving}
+
+Because every setting is just a number in memory, saving a mix is simple. The master controller keeps a table of every control value on the console, and a mix is that table written to a file on the SD card using the FatFs library \cite{fatfs}. A mix file is plain JSON text. For each channel it holds the channel's name, the value of every knob as a 16-bit number and the state of every switch, followed by the master section and any recorded automation.
+
+Loading a mix sends each value back to its bucket, which updates the control voltages, LED rings, screens and fader positions together. The master's screen lists the mixes on the card, and the user can load one, save over it, or save a new version. While the console is in use, it also autosaves to a separate file every five minutes.
+
 \subsubsection{Communication Between Buckets and the Master Controller}
+
+The master is the SPI controller, and each bucket is a peripheral with its own chip-select line. Every 5 ms, the master gives each bucket a 64-byte window in which both sides transmit at once. The messages are short lines of text. The master sends commands such as \texttt{\%ud 2 14 40000\%}, which sets control 14 on channel 2 to 40000, or \texttt{\%sw ...\%} for a switch. The bucket answers with a numbered packet listing whatever the user changed on its panel since the last window, protected by a checksum. A bucket repeats its packet until the master acknowledges that number, so a corrupted window delays a change by 5 ms but never loses it.
+
+Text is less compact than a binary format, but it made the link easy to watch and debug, and a window every 5 ms leaves plenty of room. A bucket does not echo back values that came from the master, which keeps the two sides from chasing each other. The buckets and the master can be powered up in any order. The master finds each bucket as it appears, tells it which console channels it holds, and asks for its full state. A bucket that hears nothing from a master for five seconds runs on its own as a four-channel mixer.
+
+The same link carries firmware updates. The remote app copies a new bucket firmware image to the master's SD card, and the master sends it to each bucket in turn. The bucket writes the image into the spare half of its flash memory, checks it with a CRC, and runs it on trial. If the new firmware fails to start three times, the bucket rolls back to the old one by itself.
+
 \subsubsection{USB DAW Control and Timecode}
+
+The master controller appears to a computer as a single USB device with two functions, built on the TinyUSB stack \cite{tinyusb}: a serial port for our remote app (Section~\ref{sec:remote-app}) and a MIDI port for the digital audio workstation (DAW). On the MIDI port it speaks the Mackie Control protocol \cite{mackie_control}, which the major DAWs support for control surfaces, so no driver is needed. The play, stop, record, rewind and fast-forward buttons on the master section control the DAW, and their LEDs follow the DAW's state. In the other direction, the DAW continuously reports its playhead position as timecode, which the master shows on its screen. Knowing where the playhead is at all times is what makes automation possible.
+
 \subsubsection{Automation}
+\label{sec:automation}
+
+Automation means recording control moves against time and playing them back in sync with the song, so that the console performs fader rides and EQ changes by itself. On a traditional analog console, automation usually covers only the faders and mutes. Here every control is already a number, so every control can be automated.
+
+To record, the user arms AUTO REC and starts the DAW. Every control change that a bucket reports is stamped with the DAW's timecode and stored as an 8-byte move, with knob moves thinned to one every 20 ms per control. Moves are buffered in RAM and spilled to the SD card as the buffers fill, so the length of a recording is limited by the card and not by the microcontroller's 128 KB of RAM. A control only starts overwriting its old automation from the moment it is first touched during a pass, and everything else keeps playing back.
+
+\begin{figure}[H]
+    \centering
+    \fbox{\parbox[c][3cm][c]{0.8\textwidth}{\centering
+        Placeholder: automation data flow --- DAW timecode and bucket reports into the master,
+        moves stored on the SD card, moves streamed back out to the buckets on playback}}
+    \caption{Recording and playing back automation.}
+    \label{fig:automation}
+\end{figure}
+
+On playback, the master streams the moves for the current playhead position out to the buckets as ordinary control commands. The buckets know nothing about time. They simply receive values, exactly as if someone were turning the knobs, and the LED rings, the screens and the motorized faders follow along. If the user jumps to another point in the song, the master rebuilds the state of the console at that point from the stored moves. The automation is saved inside the mix file.
+
 \subsubsection{USB Remote Control Computer Software}
+\label{sec:remote-app}
+
+Digilog Remote is a desktop app written in Python with the Dear PyGui toolkit \cite{dearpygui} (Figure~\ref{fig:remote-app}). It finds the master controller on USB and connects to its serial port. From then on, the app and the console mirror each other. Turning a knob on the console moves it on the screen, and dragging a control on the screen changes the analog circuit and the console's LED rings. The app saves and loads the same mix files as the console, so a mix can be backed up or prepared on the computer. It is also where channels are named, with the names showing up on the channel screens, and where new firmware is sent to the console.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{images/deck/remote_app.png}
+    \caption{The Digilog Remote app, showing one channel's controls.}
+    \label{fig:remote-app}
+\end{figure}
 
 \subsection{PCB Design Notes}
+\label{sec:digital-pcb}
+
+The control surface for one bucket is a stack of five kinds of board (Figure~\ref{fig:digital-boards}):
+
+\begin{itemize}
+    \item \textbf{Controls board.} A six-layer board that carries the 40 encoders and the buttons for four channel strips, and the connectors for their screens.
+    \item \textbf{LED ring boards.} Each encoder sits in the middle of its own 24 mm, four-layer board with 32 LEDs in 0201 packages and the four shift registers that drive them. There are 40 on every bucket.
+    \item \textbf{Fader board.} Four 100 mm motorized faders with their motor drivers and touch sensors.
+    \item \textbf{Controller board.} The STM32G474 sits on a six-layer board that we first laid out as a development board, with nearly every pin broken out to a labeled header. That made bring-up and rewiring easy, so the same board runs each bucket in the finished console.
+    \item \textbf{DAC board.} Twenty MCP4728s with an RC filter on every output. Ribbon cables carry the 80 control voltages from here to the analog routing board.
+\end{itemize}
+
+The controller and DAC boards hang underneath the controls board on standoffs. The master controller is a single board with its own encoders, transport buttons, SD card and display connector. Keeping all of the digital activity on these boards, and sending only DC control voltages and static logic lines to the analog side, was the most important layout decision in the project.
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}[b]{0.36\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/photos/logic_board.jpg}
+    \end{minipage}\hspace{0.06\textwidth}
+    \begin{minipage}[b]{0.43\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/photos/led_ring.jpg}
+    \end{minipage}
+    \caption{Left: the STM32G474 controller board. Right: one LED ring board, with 32 LEDs around the opening for the encoder.}
+    \label{fig:digital-boards}
+\end{figure}
 
 \newpage
 \section{Results}
 \subsection{Analog Performance Metrics}
 
-For all these metrics, a full channel signal path was tested from input to mix bus. A portable high-definition audio AD/DA converter was used (a Focusrite Scarrlet Solo 3rd Generation), along with PluginDoctor, a computer program from DDMF software (CITE). This setup was used for most measurements, rather than an oscilloscope, since it allows us to easily input and output double ended, differential signals. Wiring between pieces of professional audio equipment tends to be double ended to improve noise rejection, and the highly sensitive measurements here are the closest to their real-world performance with a double ended line level input.
+For all these metrics, a full channel signal path was tested from input to mix bus. A portable high-definition audio AD/DA converter was used (a Focusrite Scarrlet Solo 3rd Generation \cite{scarlett_solo}), along with PluginDoctor, a computer program from DDMF software \cite{plugindoctor}. This setup was used for most measurements, rather than an oscilloscope, since it allows us to easily input and output double ended, differential signals. Wiring between pieces of professional audio equipment tends to be double ended to improve noise rejection, and the highly sensitive measurements here are the closest to their real-world performance with a double ended line level input.
 
 The output of the converter was connected to the line input jack of the channel we were measuring. The console output was taken off of the mix bus summing nodes and sent to the converter input. The mix bus summing nodes are differential to protect from build up of common mode noise, since it physically spans across multiple boards in the console. All channels were populated, and the other channels were left UNMUTED  but with no input, connected to the mix bus with unity gain, forcing us to factor in the quiescent noise contribution of the 15 other channels. 
 
@@ -581,6 +791,7 @@ Before plugging the signal into the console input, we ran a loopback test, feedi
 	\centering
 	\includegraphics[width=0.5\textwidth]{images/plugindr/loopback_flat} 
 	\caption{Loopback test}
+	\label{fig:loopback-flat}
 	\end{figure}
 	
 	Unless otherwise stated, all audio conversion for testing was done at 44.1kHz sample rate, with 24 bits per sample giving negligible quantization noise. Once the conversion stages had a net gain of 0, we added the console signal path to the chain as described above. The EQ card was in the chain, but all bands were set to 0dB.
@@ -598,7 +809,7 @@ Before plugging the signal into the console input, we ran a loopback test, feedi
 	\caption{Full signal chain frequency response with unity gain and flat EQ}
 	\end{figure}
 	
-	Compared to Figure 9, the console's response begins rolling off slightly on the low end at 50Hz losing about half a dB by the time it hits 20Hz, and on the high end, it looses about half a dB from 5kHz to 20kHz. It is still pretty flat with only +/- 0.1dB from 60Hz to 4kHz. Additionally, the frequency response curve is quite a bit more fuzzy and variant compared to Figure 9. This is probably due to noise and the fact that we were using impulse response (sending an audio range delta function into the console) rather than a sine frequency sweep. The very steep drop at the very top of the bandwidth is due to the converter's filter to obey Nyquist-Shannon. 
+	Compared to Figure~\ref{fig:loopback-flat}, the console's response begins rolling off slightly on the low end at 50Hz losing about half a dB by the time it hits 20Hz, and on the high end, it looses about half a dB from 5kHz to 20kHz. It is still pretty flat with only +/- 0.1dB from 60Hz to 4kHz. Additionally, the frequency response curve is quite a bit more fuzzy and variant compared to Figure~\ref{fig:loopback-flat}. This is probably due to noise and the fact that we were using impulse response (sending an audio range delta function into the console) rather than a sine frequency sweep. The very steep drop at the very top of the bandwidth is due to the converter's filter to obey Nyquist-Shannon. 
 	
 	To test higher frequencies, the converter was set to its maximum sample rate of 192kHz, giving a maximum frequency measurement of 96kHz. We can see that there is a slight drop after 15kHz, but it is not too dramatic. The frequency response cleanly spans at least a full 3 decades from 96Hz to 96kHz. To measure higher frequencies, we would need an oscilloscope and waveform generator, but all frequencies above 20kHz are arguably irrelevant for audio applications.
 	
@@ -611,7 +822,7 @@ Before plugging the signal into the console input, we ran a loopback test, feedi
 	
 	The frequency response is practically flat, not deviating for 0.1dB for most of the audio range. This makes the response comparable to high-end professional audio equipment, but maybe a tiny bit narrower. 0.1dB changes in response are far below perceivable changes in size, but the roll offs on either end could probably be pushed away with more careful capacitor selection and more conservative use of capacitors to couple between gain stages.
 	
-	For comparison, Neve specifies its current consoles at typically +/-0.1dB from 20Hz to 20kHz (CITE), SSL quotes +0/-0.3dB for the Origin's mix buses (CITE), and API rates its 212L preamp at 0/-0.3dB from 30Hz to 20kHz (CITE). This design's flatness is within those tolerances, though their bandwidth often extends further beyond the audio range.
+	For comparison, Neve specifies its current consoles at typically +/-0.1dB from 20Hz to 20kHz \cite{neve_genesys, neve_8424}, SSL quotes +0/-0.3dB for the Origin's mix buses \cite{ssl_origin}, and API rates its 212L preamp at 0/-0.3dB from 30Hz to 20kHz \cite{api_212l}. This design's flatness is within those tolerances, though their bandwidth often extends further beyond the audio range.
 
 
 
@@ -647,7 +858,7 @@ Distortion in all kinds of signal processing is often reported as Total Harmonic
 		
 		This figure is higher than the converter, but it is still very good for a complex signal chain like this, and I was surprised at the performance. In the graph, a small amount of 3rd harmonic (and maybe 2nd harmonic?) can be seen.
 		
-		For comparison, Neve quotes THD+N of typically 0.001\% to 0.004\% at 1kHz for its current Genesys and 8424 consoles (CITE), SSL quotes below 0.003\% at +20dBu through the channel EQ of its Origin console (CITE), and API rates its 212L preamplifier at 0.02\% at +4dBu and 2kHz (CITE). These are THD+N figures measured at each manufacturer's own levels, so they are not a direct comparison with the THD measured here, but they place 0.0025\% comfortably within the range of professional consoles.
+		For comparison, Neve quotes THD+N of typically 0.001\% to 0.004\% at 1kHz for its current Genesys and 8424 consoles \cite{neve_genesys, neve_8424}, SSL quotes below 0.003\% at +20dBu through the channel EQ of its Origin console \cite{ssl_origin}, and API rates its 212L preamplifier at 0.02\% at +4dBu and 2kHz \cite{api_212l}. These are THD+N figures measured at each manufacturer's own levels, so they are not a direct comparison with the THD measured here, but they place 0.0025\% comfortably within the range of professional consoles.
 		
 		We then repeated this test with 100Hz and 10kHz signals.
 		\begin{figure}[H]
@@ -746,7 +957,7 @@ Distortion in all kinds of signal processing is often reported as Total Harmonic
 	
 	Overall, the distortion performance of this prototype console is very good. Existing designs of the few products like this use MDACs, since they are supposed to be more transparent. However, we have just shown that high quality VCAs (which still cost less than MDACs) and good PCB design gets close to and can beat some MDAC designs. More importantly, compared to a traditional console with no digital control at all, the figures are very comparable, showing that we haven't sacrificed audio quality to add this digital control system. The EQ circuit is a bit more "colorful" and nonlinear than the rest of the signal path, but it is reasonable, and circuitry that adds pleasant distortion is often preferred by mixing engineers.
 	
-	For reference, popular classic equalizers are specified with considerably more distortion than this. Pulse Techniques rated the original Pultec EQP-1A at 0.15\% at +10dBm (CITE), API specifies the 550A at a maximum of 0.05\% THD at +4dBm (CITE), and AMS Neve specifies the 1073 at no more than 0.07\% at +20dBu (CITE). Modern clean designs go much lower, such as Neve's 88RS equalizer at below 0.004\% THD+N (CITE). Although these figures are measured at different levels and settings, the 0.012\% measured here with two aggressive bands active sits between the classic colorful designs and the modern transparent designs. I believe this makes our EQ relatively versatile, which is important for a console utility all-purpose EQ.
+	For reference, popular classic equalizers are specified with considerably more distortion than this. Pulse Techniques rated the original Pultec EQP-1A at 0.15\% at +10dBm \cite{pultec}, API specifies the 550A at a maximum of 0.05\% THD at +4dBm \cite{api_550a}, and AMS Neve specifies the 1073 at no more than 0.07\% at +20dBu \cite{neve_1073}. Modern clean designs go much lower, such as Neve's 88RS equalizer at below 0.004\% THD+N \cite{neve_88r}. Although these figures are measured at different levels and settings, the 0.012\% measured here with two aggressive bands active sits between the classic colorful designs and the modern transparent designs. I believe this makes our EQ relatively versatile, which is important for a console utility all-purpose EQ.
 
 \subsubsection{Noise}
 
@@ -758,7 +969,7 @@ With the loopback tests earlier, we found that the converter has a noise floor a
 	\caption{"Muting" the test signal by putting to -50dB at 20Hz shows a noise floor that sits around -115dB. This is with all the other channels unmuted and also having their quiescent outputs feeding the mix bus.}
 	\end{figure}
 	
-	The noise floor visible in the spectrum above is around -115dB. However, the FFT (used here) spreads the noise across thousands of frequency bins, so this per-bin floor is much lower than the total noise across the audio band. To compare with published specifications, the noise has to be summed from 20Hz to 20kHz and referred to an absolute level in dBu, which gives about -78dBu for this console by comparing the THD+N figures of the console with the THD+N of the loopback of just the converters. For comparison, AMS Neve quotes below -90dBu at the direct outputs of the Genesys (CITE) and below -88dBu at those of the 8424 (CITE), SSL quotes below -83dBu for the mix bus of its XL-Desk (CITE), and API specifies a signal-to-noise ratio of 118dB below the +28dBu maximum output of The Box II, or about -90dBu (CITE).
+	The noise floor visible in the spectrum above is around -115dB. However, the FFT (used here) spreads the noise across thousands of frequency bins, so this per-bin floor is much lower than the total noise across the audio band. To compare with published specifications, the noise has to be summed from 20Hz to 20kHz and referred to an absolute level in dBu, which gives about -78dBu for this console by comparing the THD+N figures of the console with the THD+N of the loopback of just the converters. For comparison, AMS Neve quotes below -90dBu at the direct outputs of the Genesys \cite{neve_genesys} and below -88dBu at those of the 8424 \cite{neve_8424}, SSL quotes below -83dBu for the mix bus of its XL-Desk \cite{ssl_xldesk}, and API specifies a signal-to-noise ratio of 118dB below the +28dBu maximum output of The Box II, or about -90dBu \cite{api_box}.
 	
 	It is a bit noisier than most high end consoles, probably because it doesn't have a metal case to block external emissions from entering, and the digital section is not physically separated from the analog circuitry very much. To show off the inside of the console for this prototype, we decided noise was not a huge priority, so we used a clear acrylic case which does not shield EMI. For a real product, to improve this figure, the analog and digital sections can be placed in physically separate metal cases.
 
@@ -766,8 +977,55 @@ With the loopback tests earlier, we found that the converter has a noise floor a
 \subsubsection{Temperature Drift Compensation}
 
 \subsection{Instant Recall, Automation, and Saving}
+\label{sec:recall-results}
+
+The digital control system was tested on the complete console (Figure~\ref{fig:console}), and everything described in Section~\ref{sec:saving} worked.
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}[b]{0.62\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/photos/console_bench.jpg}
+    \end{minipage}\hfill
+    \begin{minipage}[b]{0.35\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{images/photos/channel_screen.jpg}
+    \end{minipage}
+    \caption{Left: the console on the bench, with two buckets of the control surface, the master controller with its 7-inch screen, and the analog boards in their acrylic case. Right: a channel screen showing an EQ boost.}
+    \label{fig:console}
+\end{figure}
+
+\paragraph{Recall and saving.}
+Loading a mix from the SD card or from the remote app sets every control on the console at once. The control voltages change, the LED rings and screens redraw, and the motorized faders drive themselves to their saved positions. There is nothing left for the engineer to do by hand. Saving is just as direct, since the mix that gets written out is the one the controllers are already holding in memory. Compared with filling out and matching the recall sheet in Figure~\ref{fig:recall-sheet}, recalling a mix went from a long manual job to a button press, and the result is the same settings every time and not an approximation of them.
+
+\paragraph{Remote app.}
+The app and the console stayed in sync in both directions, and mixes saved by one opened correctly on the other.
+
+\paragraph{DAW control and automation.}
+The DAW recognized the console as a control surface. The transport buttons on the master section controlled the DAW, and the console followed the DAW's timecode. With AUTO REC armed, moves made on the console during playback were recorded and then played back in time with the song. This includes the motorized faders, which moved by themselves to follow the recorded rides.
+
+\paragraph{Firmware update.}
+The bucket firmware was updated from the master over the SPI link, without connecting a programmer to each bucket.
+
+Only eight EQ cards were assembled, so the EQ is fitted on channels 1 to 8, the first two buckets. The one function on the front panel that is not working yet is the compressor (Section~\ref{sec:future-comp}).
 
 \subsection{Issues Encountered}
+\label{sec:issues}
+
+\paragraph{Our main VCA was discontinued.}
+On September 1, 2026, THAT Corporation announced the end of life of the 2180 series, with last orders due by the end of that month \cite{that_eol}. The pan/fader card had been designed around it, and the same notice discontinued the THAT 1512 preamplifier we had planned to use. We bought enough A-grade 2180s for the faders, and redesigned the rest of the console around the pin-compatible AS2180 and the INA849. The design no longer depends on a single supplier, which it would have needed for production anyway.
+
+\paragraph{Open solder joints on the SSI2164 modules.}
+Two of the first ten EQ cards had one dead band each. In both, the filter had latched up with its outputs stuck at the supply rails. The cause was an open joint on a castellated SSI2164 module, on a pad that looked fine from above. Reflowing both edges of the module with more solder fixed it. The lesson for the next revision is to solder the SSI2164 directly to the card.
+
+\paragraph{I2C bus hangs.}
+Two firmware bugs made the controls freeze. First, an I2C bus with no chips attached looks busy forever, and the firmware waited on it, so a partly assembled bucket hung at startup. The firmware now skips chips that do not answer and never waits on a bus that cannot go idle. Second, the knobs would occasionally freeze for about a second. A timeout check read the I2C status first and the clock second. If the task was switched out between the two reads, a byte that had already arrived looked like a timeout, and a single timeout triggered a long back-off. Reading the clock first, and backing off only after repeated failures, fixed it.
+
+\paragraph{Tariffs and shipping.}
+Most of our boards and many of our parts were imported. Shipping and import tariffs came to \$3,445.61, about 25\% of the total cost of the project (Section~\ref{sec:budget}), which was far more than we had planned for.
+
+\paragraph{Noise from the clear case.}
+As discussed in Section 4.1.3, we chose a clear acrylic case to show off the electronics, and it provides no shielding at all. A metal enclosure, with the digital boards in their own compartment, is the first thing we would change.
 
 
 \newpage
@@ -775,18 +1033,245 @@ With the loopback tests earlier, we found that the converter has a noise floor a
 \section{Financials and Conclusion}
 
 \subsection{This Project's Budget and Bill of Materials}
+\label{sec:budget}
+
+The project was privately funded, with no commercial or company sponsorship. Table~\ref{tab:budget} breaks down the total cost of \$13,990.99 by category. PCB orders come in minimum quantities, so only the boards that went into the console are counted and the unused spares are left out.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{@{}lr@{}}
+        \toprule
+        Category & Cost \\
+        \midrule
+        PCB fabrication and assembly & \$4,531.26 \\
+        Controls (encoders, switches, faders) & \$1,516.17 \\
+        VCA ICs & \$1,285.34 \\
+        Panels and case & \$843.81 \\
+        Cables, headers and wiring & \$694.37 \\
+        Displays and meter drivers & \$336.75 \\
+        Mechanical hardware & \$272.41 \\
+        Other components and tools & \$757.90 \\
+        \midrule
+        Parts subtotal & \$10,238.01 \\
+        Shipping & \$1,293.49 \\
+        Tariffs and import fees & \$2,152.12 \\
+        Sales tax & \$307.37 \\
+        \midrule
+        Total & \$13,990.99 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Project cost by category.}
+    \label{tab:budget}
+\end{table}
+
+The largest single cost is PCB fabrication and assembly, at about a third of the total. The second largest is not a part at all: shipping and tariffs together add \$3,445.61, or 24.6\%. Spread over 16 channels, the console cost about \$874 per channel to build.
+
 \subsection{Cost Effectiveness}
+\label{sec:cost}
+
+A prototype's parts cost and a product's retail price are not the same thing, but the comparison still shows the scale. Our one-off prototype, bought in small quantities and with a quarter of its cost going to shipping and tariffs, came to \$874 per channel. From Table~\ref{tab:products}, the SSL Origin sells for \$1,875 per channel without recall, and the SSL Oracle sells for \$6,250 per channel with it.
+
+The saving comes from the gain elements. Each channel uses 19 SSI2164 VCA cells for its EQ and sends. That is five chips at the \$3.77 we paid for each, or about \$19 per channel. Building the same 19 gain elements from MDACs, with a 16-bit dual part such as the DAC8822 \cite{dac8822} at \$19.18 each in quantities of 100 \cite{digikey_dac8822}, takes ten chips, or about \$190 per channel. Over 16 channels the difference is about \$2,800, before counting the digital buses that the MDACs would need routed through the audio boards.
+
+The VCAs do need DACs to drive them, but these are cheap. The DAC board that generates all 80 control voltages for a bucket cost \$46 assembled, which is under \$0.60 per control voltage. In total, the analog cards for one channel, its VCAs and its share of the routing and DAC boards came to under \$300 in parts, even at prototype quantities.
 
 \subsection{Future Work}
 \subsubsection{Hybrid Digital / Analog Dynamic Range Compressor}
+\label{sec:future-comp}
+
+The compressor is designed as a hybrid. A small sidechain card on each channel rectifies the audio after the EQ into an envelope, and an anti-alias filter passes it to one of the bucket controller's ADC inputs. The firmware does the rest. Threshold, ratio, attack, release and peak or RMS detection are all software, so they are recallable like everything else on the console. The resulting gain reduction goes out as one more control voltage to the second control port of the two fader VCAs, where it adds in dB to the fader and pan settings and keeps the left and right sides linked. The audio itself still never leaves the analog domain.
+
+The card is designed, the routing board has its slot and its control voltage, and the control loop is written. The cards are not fitted yet and the loop is switched off in the prototype, so finishing and measuring the compressor is the next step. The main question is attack time, since a loop through an ADC and a DAC is slower than an all-analog sidechain.
+
 \subsubsection{Routing Matrix}
 
-\subsubsection{Exploration of Cost Reduction for Making a Commercial Product}
+We originally planned a routing matrix of analog switches that would let the signal path itself be rearranged and recalled, for example swapping the order of the EQ and compressor on a channel, or patching outboard gear into any channel's insert from the control surface. We skipped it for this prototype to keep the routing board manageable, so each channel has a fixed order and a single insert that can sit before or after the EQ. Every routing decision in the console is already a logic line into an analog switch, so adding the matrix means more switches on the routing board and no changes to the cards.
+
+\subsubsection{Exploration of Cost Reduction and Commercial Product Concepts}
+
+Three things made this prototype expensive, and none of them is the analog circuitry. The first is the control surface, which can be moved from hardware to a full GUI! The encoders, switches, faders, LED ring boards, control boards and screens came to about \$2,900 in parts, close to 30\% of the parts budget, before counting the front panels. The second is shipping and tariffs. The third is quantity, since every board was ordered in small quantities of five to twenty at a time.
+
+That points to the most direct way of turning this architecture into a product, which is to leave the control surface out. I (Skylar) am currently developing a successor along these lines: a 1U rack unit with 16 card slots that holds only the analog cards, the DACs and a controller. Each slot takes one processing card, such as the EQ from this project, and all of the control happens from software on a computer, which already works in this prototype through the remote app. Without knobs, screens, faders or a large case, its estimated retail price is \$1,300 to \$3,000, or about \$80 to \$190 per slot. That is roughly a tenth to a fifth of what this prototype cost to build, and far below the consoles in Table~\ref{tab:products}. It gives up the hands-on surface, but it brings recallable analog processing down to the price of a single piece of outboard gear.
+
+Smaller savings would carry over to either form. The trim potentiometer on every CV buffer can be replaced by a calibration table in firmware, the SSI2164s can be soldered directly to the cards, and a metal enclosure in place of the acrylic case would also bring down the noise floor.
 
 \subsection{Conclusion}
 
+We set out to show that an analog mixing console can be put completely under digital control using VCAs, without giving up audio quality and without the cost of the MDAC-based products that exist today. The prototype does that. Its audio path is analog from input to mix bus, and every gain, pan, send, EQ frequency, Q and switch on it is a number in a microcontroller. A full mix can be saved to a file and recalled in an instant, any control can be automated against a DAW's timeline, and the whole console can be run from a computer.
+
+The measured performance holds up against professional consoles, with 0.0025\% THD at 1 kHz and a frequency response within $\pm0.1$ dB from 60 Hz to 4 kHz, and the thermistor compensation cut the temperature drift at a $-20$ dB setting from about 1.3 dB to about 0.1 dB. The noise floor of $-78$ dBu is the one figure that trails the commercial consoles, and its main cause, the unshielded case, is understood.
+
+The complete 16-channel prototype cost \$13,990.99, or \$874 per channel, in one-off quantities. That is already well under what recallable analog consoles sell for, and the gain elements that make it possible cost about a tenth of their MDAC equivalents. With the compressor finished and the control surface made optional, we believe this architecture can bring instant-recall analog mixing to studios that could never have considered it before.
 
 
+
+\newpage
+\phantomsection
+\addcontentsline{toc}{section}{References}
+\begingroup
+\sloppy
+\small
+\linespread{1.0}\selectfont
+\begin{thebibliography}{99}
+\setlength{\itemsep}{1pt}\setlength{\parskip}{1pt}\interlinepenalty=10000\raggedright
+
+\bibitem{chambers2019} R. Chambers-Moranz, A. Pras, and N. Thomas, ``The generation gap: Perception and workflow of analog vs.\ digital mixing,'' presented at the 147th Audio Eng. Soc. Conv., New York, NY, USA, Oct. 2019, Paper 10300. [Online]. Available: \url{https://aes2.org/publications/elibrary-page/?id=20672}
+
+\bibitem{stevenson2019} A. Stevenson, ``Mixing beyond the box: Analyzing contemporary mixing practice,'' in \emph{Innovation in Music: Performance, Production, Technology, and Business}, R. Hepworth-Sawyer, J. Hodgson, J. Paterson, and R. Toulson, Eds. New York, NY, USA: Routledge, 2019, pp. 173--190, doi: 10.4324/9781351016711-12.
+
+\bibitem{tingen2021} P. Tingen, ``Inside track: Bruce Springsteen `Letter To You','' \emph{Sound On Sound}, Jan. 2021. [Online]. Available: \url{https://www.soundonsound.com/techniques/inside-track-bruce-springsteen-letter-you}
+
+\bibitem{harrison_seriesten} Harrison Audio, ``Harrison Audio's SeriesTen inducted into the NAMM TEC Awards TECnology Hall of Fame,'' Jan. 30, 2024. [Online]. Available: \url{https://harrisonaudio.com/explore/media/seriesten-inducted-into-namm-tec-awards-tecnology-hall-of-fame}
+
+\bibitem{euphonix_manual} Euphonix, Inc., \emph{CS3000/CS2000 Operation Manual}, ver. 3.0, rev. 1, P/N 840-05134-01, Palo Alto, CA, USA, Oct. 1997.
+
+\bibitem{neve_genesys} AMS Neve, ``Genesys,'' product page and specifications. [Online]. Available: \url{https://ams-neve.com/genesys/}. Accessed: Dec.~2026.
+
+\bibitem{sos_oracle} M. Houghton, ``Solid State Logic Oracle,'' \emph{Sound On Sound}, Aug. 2025. [Online]. Available: \url{https://www.soundonsound.com/reviews/solid-state-logic-oracle}
+
+\bibitem{sweetwater_origin} Sweetwater, ``Solid State Logic Origin 32-channel analog studio console,'' product listing. [Online]. Available: \url{https://www.sweetwater.com/store/detail/OriginSSL--solid-state-logic-origin-32-channel-analog-studio-console}. Accessed: Dec.~2026.
+
+\bibitem{vk_bettermaker} Vintage King Audio, ``Bettermaker Mastering Equalizer,'' product listing. [Online]. Available: \url{https://vintageking.com/products/bettermaker-mastering-equalizer}. Accessed: Dec.~2026.
+
+\bibitem{hebert1994} G. K. Hebert and F. Floru, ``Digitally-controllable audio filters and equalizers,'' in \emph{Proc. AES 13th Int. Conf.: Computer-Controlled Sound Systems}, Dallas, TX, USA, Dec. 1994, Paper 13-031. [Online]. Available: \url{https://thatcorp.com/datashts/AES13-031_Digitally_Controllable_Audio_Filters.pdf}
+
+\bibitem{that2180} THAT Corporation, ``THAT 2180 series: Pre-trimmed IC voltage controlled amplifiers,'' datasheet. [Online]. Available: \url{https://thatcorp.com/?p=580}
+
+\bibitem{that_eol} L. Tyler, ``End of life for several THAT ICs,'' THAT Corporation, Milford, MA, USA, Sep. 1, 2026. [Online]. Available: \url{https://thatcorp.com/wp-content/uploads/2026/09/THAT-EOL-Memo.pdf}
+
+\bibitem{as2180} Alfa RPAR, ``AS2180: Pre-trimmed Blackmer IC voltage controlled amplifier,'' datasheet, Riga, Latvia.
+
+\bibitem{ssi2164} Sound Semiconductor, ``SSI2164: Low cost quad voltage controlled amplifier,'' datasheet. [Online]. Available: \url{https://www.soundsemiconductor.com/downloads/ssi2164datasheet.pdf}
+
+\bibitem{opa2197} Texas Instruments, ``OPAx197 36-V, precision, rail-to-rail input/output, low offset voltage operational amplifiers,'' datasheet. [Online]. Available: \url{https://www.ti.com/lit/ds/symlink/opa2197.pdf}
+
+\bibitem{mcp4728} Microchip Technology, ``MCP4728: 12-bit, quad digital-to-analog converter with EEPROM memory,'' datasheet DS22187E. [Online]. Available: \url{https://ww1.microchip.com/downloads/en/DeviceDoc/22187E.pdf}
+
+\bibitem{adr5041} Analog Devices, ``ADR5040/ADR5041/ADR5043/ADR5044/ADR5045: Precision micropower shunt mode voltage references,'' datasheet. [Online]. Available: \url{https://www.analog.com/media/en/technical-documentation/data-sheets/ADR5040_5041_5043_5044_5045.pdf}
+
+\bibitem{ina849} Texas Instruments, ``INA849 ultra-low-noise, high-speed, precision instrumentation amplifier,'' datasheet. [Online]. Available: \url{https://www.ti.com/lit/ds/symlink/ina849.pdf}
+
+\bibitem{ina137} Texas Instruments, ``INA137, INA2137: Audio differential line receivers, $\pm6$ dB,'' datasheet. [Online]. Available: \url{https://www.ti.com/lit/ds/symlink/ina137.pdf}
+
+\bibitem{adg1434} Analog Devices, ``ADG1433/ADG1434: 4 $\Omega$ R\textsubscript{ON}, triple/quad SPDT iCMOS switches,'' datasheet. [Online]. Available: \url{https://www.analog.com/media/en/technical-documentation/data-sheets/ADG1433_1434.pdf}
+
+\bibitem{hc595} Texas Instruments, ``SNx4HC595 8-bit shift registers with 3-state output registers,'' datasheet. [Online]. Available: \url{https://www.ti.com/lit/ds/symlink/sn74hc595.pdf}
+
+\bibitem{drv135} Texas Instruments, ``DRV134, DRV135: Audio balanced line drivers,'' datasheet. [Online]. Available: \url{https://www.ti.com/lit/ds/symlink/drv135.pdf}
+
+\bibitem{adg1436} Analog Devices, ``ADG1436: 1.5 $\Omega$ on resistance, iCMOS dual SPDT switch,'' datasheet. [Online]. Available: \url{https://www.analog.com/media/en/technical-documentation/data-sheets/ADG1436.pdf}
+
+\bibitem{opa1637} Texas Instruments, ``OPA1637 high-fidelity, low-noise, fully-differential, Burr-Brown audio operational amplifier,'' datasheet. [Online]. Available: \url{https://www.ti.com/lit/ds/symlink/opa1637.pdf}
+
+\bibitem{adg1412} Analog Devices, ``ADG1411/ADG1412/ADG1413: 1.5 $\Omega$ on resistance, iCMOS quad SPST switches,'' datasheet. [Online]. Available: \url{https://www.analog.com/media/en/technical-documentation/data-sheets/ADG1411_1412_1413.pdf}
+
+\bibitem{opa1612} Texas Instruments, ``OPA161x SoundPlus high-performance, bipolar-input audio operational amplifiers,'' datasheet. [Online]. Available: \url{https://www.ti.com/lit/ds/symlink/opa1612.pdf}
+
+\bibitem{stm32g474} STMicroelectronics, ``STM32G474xB/xC/xE: Arm Cortex-M4 32-bit MCU+FPU, 170 MHz, up to 512 KB flash,'' datasheet DS12288. [Online]. Available: \url{https://www.st.com/resource/en/datasheet/stm32g474ve.pdf}
+
+\bibitem{freertos} FreeRTOS, ``FreeRTOS real-time operating system for microcontrollers.'' [Online]. Available: \url{https://www.freertos.org/}
+
+\bibitem{ec11} Alps Alpine, ``EC11 series 11 mm size metal shaft encoder,'' product specifications. [Online]. Available: \url{https://tech.alpsalpine.com/e/products/category/encorders/sub/01/series/ec11e/}
+
+\bibitem{mcp23017} Microchip Technology, ``MCP23017/MCP23S17: 16-bit I/O expander with serial interface,'' datasheet DS20001952C. [Online]. Available: \url{https://ww1.microchip.com/downloads/en/devicedoc/20001952c.pdf}
+
+\bibitem{drv8871} Texas Instruments, ``DRV8871 3.6-A brushed DC motor driver with internal current sense,'' datasheet. [Online]. Available: \url{https://www.ti.com/lit/ds/symlink/drv8871.pdf}
+
+\bibitem{at42qt1011} Microchip Technology, ``AT42QT1011: Single-key QTouch touch sensor IC,'' datasheet. [Online]. Available: \url{https://www.microchip.com/en-us/product/AT42QT1011}
+
+\bibitem{hct595} Nexperia, ``74HC595; 74HCT595: 8-bit serial-in, serial or parallel-out shift register with output latches; 3-state,'' datasheet. [Online]. Available: \url{https://assets.nexperia.com/documents/data-sheet/74HC_HCT595.pdf}
+
+\bibitem{st7789} Sitronix Technology Corp., ``ST7789V: 240RGB x 320 dot 262K color with frame memory single-chip TFT controller/driver,'' datasheet.
+
+\bibitem{lvgl} LVGL Kft., ``LVGL: Light and versatile graphics library.'' [Online]. Available: \url{https://github.com/lvgl/lvgl}
+
+\bibitem{libdriver_st7789} S. Li, ``LibDriver ST7789,'' source code, MIT license. [Online]. Available: \url{https://github.com/libdriver/st7789}
+
+\bibitem{levetop_lt768} Levetop Semiconductor, ``LT768x TFT-LCD graphics accelerator application library (LT768\_Lib),'' ver. 1.3, vendor source code.
+
+\bibitem{fatfs} ChaN, ``FatFs: Generic FAT filesystem module.'' [Online]. Available: \url{http://elm-chan.org/fsw/ff/}
+
+\bibitem{tinyusb} H. Thach, ``TinyUSB: An open source cross-platform USB stack for embedded systems.'' [Online]. Available: \url{https://github.com/hathach/tinyusb}
+
+\bibitem{mackie_control} Apple Inc., ``Mackie Control,'' in \emph{Control Surfaces Support Guide for Logic Pro}. [Online]. Available: \url{https://support.apple.com/guide/logicpro-css/ctls72226f72/mac}. Accessed: Dec.~2026.
+
+\bibitem{dearpygui} J. Hoffstadt and P. Cothren, ``Dear PyGui: A fast and powerful graphical user interface toolkit for Python.'' [Online]. Available: \url{https://github.com/hoffstadt/DearPyGui}
+
+\bibitem{scarlett_solo} Focusrite Audio Engineering, \emph{Scarlett Solo 3rd Gen User Guide}, ver. 2.0. [Online]. Available: \url{https://fael-downloads-prod.focusrite.com/customer/prod/downloads/Scarlett%20Solo%203rd%20Gen%20User%20Guide%20V2_0.pdf}
+
+\bibitem{plugindoctor} DDMF, ``PluginDoctor,'' audio plug-in analysis software. [Online]. Available: \url{https://ddmf.eu/plugindoctor/}
+
+\bibitem{neve_8424} AMS Neve, ``8424,'' product page and specifications. [Online]. Available: \url{https://www.ams-neve.com/neve-8424/}. Accessed: Dec.~2026.
+
+\bibitem{ssl_origin} Solid State Logic, \emph{ORIGIN User Guide}, ver. 1.1, Oxford, U.K., Feb. 2020. [Online]. Available: \url{https://support.solidstatelogic.com/hc/en-gb/article_attachments/4404623382673}
+
+\bibitem{api_212l} Automated Processes, Inc., ``212L mic pre,'' product page and specifications. [Online]. Available: \url{https://apiaudio.com/product/212l-mic-pre/}. Accessed: Dec.~2026.
+
+\bibitem{pultec} Pulse Techniques, ``EQP-1A program equalizer,'' product page and specifications. [Online]. Available: \url{https://www.pulsetechniques.com/products/tube-equalizers/eqp-1a/}. Accessed: Dec.~2026.
+
+\bibitem{api_550a} Automated Processes, Inc., ``550A discrete 3 band EQ,'' product page and specifications. [Online]. Available: \url{https://apiaudio.com/product/550a-discrete-3-band-eq/}. Accessed: Dec.~2026.
+
+\bibitem{neve_1073} AMS Neve, ``1073 classic mic preamp and equaliser,'' product page and specifications. [Online]. Available: \url{https://www.ams-neve.com/?p=1562}. Accessed: Dec.~2026.
+
+\bibitem{neve_88r} AMS Neve, ``88R LBEQ,'' product page and specifications. [Online]. Available: \url{https://www.ams-neve.com/outboard/500-series-range/88r-lbeq/}. Accessed: Dec.~2026.
+
+\bibitem{ssl_xldesk} Solid State Logic, \emph{XL-Desk Owner's Manual}, doc. 82BMLM01B, Oxford, U.K., May 2017. [Online]. Available: \url{https://support.download.solidstatelogic.com/XL-Desk/XL%20Desk%20User%20Guide.pdf}
+
+\bibitem{api_box} Thomann, ``API Audio The Box II,'' product listing with manufacturer specifications. [Online]. Available: \url{https://www.thomann.co.uk/api_audio_the_box_ii.htm}. Accessed: Dec.~2026.
+
+\bibitem{dac8822} Texas Instruments, ``DAC8822: 16-bit, dual, parallel input multiplying digital-to-analog converter,'' datasheet. [Online]. Available: \url{https://www.ti.com/product/DAC8822}
+
+\bibitem{digikey_dac8822} DigiKey, ``Texas Instruments DAC8822QCDBTR,'' product listing. [Online]. Available: \url{https://www.digikey.com/en/products/result?keywords=DAC8822QCDBTR}. Accessed: Dec.~2026.
+
+\end{thebibliography}
+\endgroup
+
+\newpage
 \section{Appendix}
+\label{sec:appendix}
+
+The figures below are taken directly from the KiCad schematics of the boards described in Section~2.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.86\textwidth]{images/appendix/sch_pan_fader.png}
+    \caption{Pan/fader card: audio path with the two THAT 2180A VCAs and the balanced mix bus drivers.}
+    \label{fig:app-panfader}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{images/appendix/sch_svf_core.png}
+    \caption{EQ card: voltage-controlled state variable filter of the LMF band.}
+    \label{fig:app-svf}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[height=0.8\textheight]{images/appendix/sch_input.png}
+    \caption{Input card: microphone preamplifier and gain VCA.}
+    \label{fig:app-input}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[height=0.8\textheight]{images/appendix/sch_sends.png}
+    \caption{Sends card: the VCAs for sends 1 and 2.}
+    \label{fig:app-sends}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.68\textwidth]{images/appendix/sch_mix_summers.png}
+    \caption{Master section: main mix summers.}
+    \label{fig:app-summers}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\textwidth]{images/appendix/sch_vu_meter.png}
+    \caption{Master section: LED level meter.}
+    \label{fig:app-meter}
+\end{figure}
 
 \end{document}
