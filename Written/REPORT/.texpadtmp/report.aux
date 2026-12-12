@@ -1,0 +1,446 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\citation{chambers2019}
+\citation{stevenson2019}
+\@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{4}{section.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {1.1}Background}{4}{subsection.1.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {1.1.1}Mixing}{4}{subsubsection.1.1.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {1.1.2}Analog and Digital Sound Processors}{4}{subsubsection.1.1.2}\protected@file@percent }
+\citation{tingen2021}
+\citation{stevenson2019}
+\@writefile{toc}{\contentsline {subsection}{\numberline {1.2}Problem}{5}{subsection.1.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {1.2.1}Recall}{5}{subsubsection.1.2.1}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces One page of a filled-out recall sheet \cite  {tingen2021}}}{5}{figure.1}\protected@file@percent }
+\newlabel{fig:recall-sheet}{{1}{5}{One page of a filled-out recall sheet \cite {tingen2021}}{figure.1}{}}
+\citation{harrison_seriesten}
+\citation{euphonix_manual}
+\citation{neve_genesys}
+\citation{sos_oracle}
+\citation{sweetwater_origin}
+\citation{sos_oracle}
+\citation{vk_bettermaker}
+\citation{daley2018}
+\citation{midia2023}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {1.2.2}Existing Products}{6}{subsubsection.1.2.2}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Examples of current analog mixing products (US prices, December 2026).}}{6}{table.1}\protected@file@percent }
+\newlabel{tab:products}{{1}{6}{Examples of current analog mixing products (US prices, December 2026)}{table.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {1.2.3}Problem Statement}{6}{subsubsection.1.2.3}\protected@file@percent }
+\citation{hebert1994}
+\@writefile{toc}{\contentsline {subsection}{\numberline {1.3}Proposed Solution}{7}{subsection.1.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {1.3.1}Substituting the Potentiometer}{7}{subsubsection.1.3.1}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces One channel of the console. Control voltages and logic lines are the only signals that cross from the digital side to the analog side.}}{7}{figure.2}\protected@file@percent }
+\newlabel{fig:system}{{2}{7}{One channel of the console. Control voltages and logic lines are the only signals that cross from the digital side to the analog side}{figure.2}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {1.3.2}VCAs vs. MDACs}{7}{subsubsection.1.3.2}\protected@file@percent }
+\newlabel{sec:vca-vs-mdac}{{1.3.2}{7}{VCAs vs. MDACs}{subsubsection.1.3.2}{}}
+\newlabel{eq:mdac}{{1}{8}{VCAs vs. MDACs}{equation.1}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces MDAC and VCA as digitally controlled gain elements.}}{8}{table.2}\protected@file@percent }
+\newlabel{tab:vca-mdac}{{2}{8}{MDAC and VCA as digitally controlled gain elements}{table.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {1.4}Scope and Design Goals}{8}{subsection.1.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {2}Analog Design}{9}{section.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}Analog Systems Overview}{9}{subsection.2.1}\protected@file@percent }
+\newlabel{sec:analog-overview}{{2.1}{9}{Analog Systems Overview}{subsection.2.1}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces Left: plug-in analog cards for one bucket (four channels) during assembly. The longer cards are the EQs. Right: me holding a routing board with its cards plugged in.}}{10}{figure.3}\protected@file@percent }
+\newlabel{fig:cards}{{3}{10}{Left: plug-in analog cards for one bucket (four channels) during assembly. The longer cards are the EQs. Right: me holding a routing board with its cards plugged in}{figure.3}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces The underside of an EQ card. The pin headers are labeled by what they carry: power, audio in and out, logic lines, and a group of control voltages for each band. The three black modules are the SSI2164s, each with its two blue thermistors (Section~\ref {sec:tempco}).}}{10}{figure.4}\protected@file@percent }
+\newlabel{fig:card-bottom}{{4}{10}{The underside of an EQ card. The pin headers are labeled by what they carry: power, audio in and out, logic lines, and a group of control voltages for each band. The three black modules are the SSI2164s, each with its two blue thermistors (Section~\ref {sec:tempco})}{figure.4}{}}
+\citation{that2180}
+\citation{that_eol}
+\citation{as2180}
+\citation{ssi2164}
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces The 19 control voltages of one channel, with the nominal laws used by the firmware. ``dB-linear'' means the gain in decibels is proportional to the voltage, so the gain itself is exponential. A negative slope means that more voltage gives less of the parameter. Each EQ gain CV sets the level $g$ of its band in Eq.~\eqref  {eq:eq-boostcut}, and a logic line chooses boost or cut. On the input gain, 0 V is mute.}}{11}{table.3}\protected@file@percent }
+\newlabel{tab:cv-count}{{3}{11}{The 19 control voltages of one channel, with the nominal laws used by the firmware. ``dB-linear'' means the gain in decibels is proportional to the voltage, so the gain itself is exponential. A negative slope means that more voltage gives less of the parameter. Each EQ gain CV sets the level $g$ of its band in Eq.~\eqref {eq:eq-boostcut}, and a logic line chooses boost or cut. On the input gain, 0 V is mute}{table.3}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}Voltage Controlled Amplifiers}{11}{subsection.2.2}\protected@file@percent }
+\newlabel{sec:vca}{{2.2}{11}{Voltage Controlled Amplifiers}{subsection.2.2}{}}
+\citation{that2180}
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces One channel of the pan/fader VCA stage.}}{12}{figure.5}\protected@file@percent }
+\newlabel{fig:vca-stage}{{5}{12}{One channel of the pan/fader VCA stage}{figure.5}{}}
+\@writefile{toc}{\contentsline {paragraph}{Current-mode operation.}{12}{section*.3}\protected@file@percent }
+\newlabel{eq:vca-transfer}{{2}{12}{Current-mode operation}{equation.2}{}}
+\@writefile{toc}{\contentsline {paragraph}{Exponential gain control.}{12}{section*.4}\protected@file@percent }
+\citation{that2180}
+\newlabel{eq:vca-law}{{3}{13}{Exponential gain control}{equation.3}{}}
+\@writefile{toc}{\contentsline {paragraph}{Temperature sensitivity.}{13}{section*.5}\protected@file@percent }
+\newlabel{eq:vca-tempco}{{4}{13}{Temperature sensitivity}{equation.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{Operating point.}{13}{section*.6}\protected@file@percent }
+\newlabel{eq:iset}{{5}{13}{Operating point}{equation.5}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces THAT2180A operating point.}}{13}{table.4}\protected@file@percent }
+\newlabel{tab:vca-op}{{4}{13}{THAT2180A operating point}{table.4}{}}
+\@writefile{toc}{\contentsline {paragraph}{Pan and fader law.}{13}{section*.7}\protected@file@percent }
+\citation{opa2197}
+\newlabel{eq:panlaw}{{6}{14}{Pan and fader law}{equation.6}{}}
+\newlabel{eq:panlaw-db}{{7}{14}{Pan and fader law}{equation.7}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2.2.1}Control Voltage Buffering}{14}{subsubsection.2.2.1}\protected@file@percent }
+\newlabel{sec:cv-buffer}{{2.2.1}{14}{Control Voltage Buffering}{subsubsection.2.2.1}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {6}{\ignorespaces The CV buffer built up in steps. (a) An inverting amplifier sums the DAC current with an offset current from the $-2.5$ V reference. (b) A thermistor network changes how much of that current reaches the op-amp. (c) The low-pass filter, drawn with its input network reduced to a Th\'evenin source. (d) The complete circuit.}}{14}{figure.6}\protected@file@percent }
+\newlabel{fig:cv-steps}{{6}{14}{The CV buffer built up in steps. (a) An inverting amplifier sums the DAC current with an offset current from the $-2.5$ V reference. (b) A thermistor network changes how much of that current reaches the op-amp. (c) The low-pass filter, drawn with its input network reduced to a Th\'evenin source. (d) The complete circuit}{figure.6}{}}
+\citation{mcp4728}
+\citation{adr5041}
+\@writefile{lof}{\contentsline {figure}{\numberline {7}{\ignorespaces The CV buffer as built, here for the left VCA of the pan/fader card. The trim potentiometer on the left is ONLY to calibrate temperature scaling during assembly, and it is not accessible to the end user.}}{15}{figure.7}\protected@file@percent }
+\newlabel{fig:cv-buffer}{{7}{15}{The CV buffer as built, here for the left VCA of the pan/fader card. The trim potentiometer on the left is ONLY to calibrate temperature scaling during assembly, and it is not accessible to the end user}{figure.7}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces CV buffer component values (one channel).}}{15}{table.5}\protected@file@percent }
+\newlabel{tab:cv-values}{{5}{15}{CV buffer component values (one channel)}{table.5}{}}
+\@writefile{toc}{\contentsline {paragraph}{DAC.}{15}{section*.8}\protected@file@percent }
+\newlabel{eq:dac}{{8}{15}{DAC}{equation.8}{}}
+\@writefile{toc}{\contentsline {paragraph}{DC transfer.}{15}{section*.9}\protected@file@percent }
+\newlabel{eq:thevenin}{{9}{16}{DC transfer}{equation.9}{}}
+\newlabel{eq:cv-dc}{{10}{16}{DC transfer}{equation.10}{}}
+\newlabel{eq:cv-numeric}{{11}{16}{DC transfer}{equation.11}{}}
+\@writefile{toc}{\contentsline {paragraph}{Code mapping.}{16}{section*.10}\protected@file@percent }
+\newlabel{eq:code}{{12}{16}{Code mapping}{equation.12}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces Example codes from Eq.~\eqref  {eq:code} (nominal, before calibration).}}{16}{table.6}\protected@file@percent }
+\newlabel{tab:codes}{{6}{16}{Example codes from Eq.~\eqref {eq:code} (nominal, before calibration)}{table.6}{}}
+\@writefile{toc}{\contentsline {paragraph}{Filtering.}{16}{section*.11}\protected@file@percent }
+\newlabel{eq:mfb}{{13}{16}{Filtering}{equation.13}{}}
+\newlabel{eq:mfb-f0q}{{14}{16}{Filtering}{equation.14}{}}
+\citation{ina849}
+\citation{ina137}
+\citation{adg1434}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {2.2.2}Temperature Drift Compensation}{17}{subsubsection.2.2.2}\protected@file@percent }
+\newlabel{sec:tempco}{{2.2.2}{17}{Temperature Drift Compensation}{subsubsection.2.2.2}{}}
+\newlabel{eq:ptat-req}{{15}{17}{Temperature Drift Compensation}{equation.15}{}}
+\newlabel{eq:dD}{{16}{17}{Temperature Drift Compensation}{equation.16}{}}
+\newlabel{eq:ntc}{{17}{17}{Temperature Drift Compensation}{equation.17}{}}
+\newlabel{eq:comp-cond}{{18}{17}{Temperature Drift Compensation}{equation.18}{}}
+\newlabel{eq:comp-numbers}{{19}{17}{Temperature Drift Compensation}{equation.19}{}}
+\@writefile{toc}{\contentsline {paragraph}{Calibration.}{17}{section*.12}\protected@file@percent }
+\newlabel{eq:cal}{{20}{17}{Calibration}{equation.20}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.3}Input Circuitry and Preamplifier}{17}{subsection.2.3}\protected@file@percent }
+\newlabel{sec:input}{{2.3}{17}{Input Circuitry and Preamplifier}{subsection.2.3}{}}
+\citation{hc595}
+\citation{drv135}
+\citation{adg1436}
+\citation{ssi2164}
+\@writefile{lof}{\contentsline {figure}{\numberline {8}{\ignorespaces Signal path of the input card. Phantom power and the microphone pad are not shown.}}{18}{figure.8}\protected@file@percent }
+\newlabel{fig:input}{{8}{18}{Signal path of the input card. Phantom power and the microphone pad are not shown}{figure.8}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.4}Channel Routing and Auxiliary Buses}{18}{subsection.2.4}\protected@file@percent }
+\newlabel{sec:routing}{{2.4}{18}{Channel Routing and Auxiliary Buses}{subsection.2.4}{}}
+\newlabel{eq:ssi-law}{{21}{19}{Channel Routing and Auxiliary Buses}{equation.21}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.5}Voltage Controlled State Variable Filters and EQ Circuit}{19}{subsection.2.5}\protected@file@percent }
+\newlabel{sec:eq}{{2.5}{19}{Voltage Controlled State Variable Filters and EQ Circuit}{subsection.2.5}{}}
+\newlabel{eq:vc-int}{{22}{19}{Voltage Controlled State Variable Filters and EQ Circuit}{equation.22}{}}
+\newlabel{eq:svf-f0}{{23}{19}{Voltage Controlled State Variable Filters and EQ Circuit}{equation.23}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {9}{\ignorespaces One band of the EQ. (a) The state variable filter of a mid band. The two SSI2164 cells $A_f$ set the frequency and the two cells $A_q$ set the $Q$. The LF and HF bands leave out the $A_q$ cells. (b) The band around the filter. The filter's band-pass output goes through the AS2180 amount VCA $g$ and is summed with the dry signal, and the switch feeds the filter from the band's input for a boost or from its output for a cut.}}{20}{figure.9}\protected@file@percent }
+\newlabel{fig:svf}{{9}{20}{One band of the EQ. (a) The state variable filter of a mid band. The two SSI2164 cells $A_f$ set the frequency and the two cells $A_q$ set the $Q$. The LF and HF bands leave out the $A_q$ cells. (b) The band around the filter. The filter's band-pass output goes through the AS2180 amount VCA $g$ and is summed with the dry signal, and the switch feeds the filter from the band's input for a boost or from its output for a cut}{figure.9}{}}
+\newlabel{eq:svf-bp}{{24}{20}{Voltage Controlled State Variable Filters and EQ Circuit}{equation.24}{}}
+\newlabel{eq:eq-boostcut}{{25}{20}{Voltage Controlled State Variable Filters and EQ Circuit}{equation.25}{}}
+\citation{opa1637}
+\citation{adg1412}
+\citation{opa1612}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.6}Mix Bus and Master Section}{21}{subsection.2.6}\protected@file@percent }
+\newlabel{sec:mixbus}{{2.6}{21}{Mix Bus and Master Section}{subsection.2.6}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.7}PCB Design Notes}{21}{subsection.2.7}\protected@file@percent }
+\newlabel{sec:analog-pcb}{{2.7}{21}{PCB Design Notes}{subsection.2.7}{}}
+\citation{stm32g474}
+\citation{freertos}
+\@writefile{toc}{\contentsline {section}{\numberline {3}Digital Systems}{23}{section.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Digital Systems Overview}{23}{subsection.3.1}\protected@file@percent }
+\newlabel{sec:digital-overview}{{3.1}{23}{Digital Systems Overview}{subsection.3.1}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {10}{\ignorespaces The digital system: one master controller and four bucket controllers.}}{23}{figure.10}\protected@file@percent }
+\newlabel{fig:digital-arch}{{10}{23}{The digital system: one master controller and four bucket controllers}{figure.10}{}}
+\citation{mcp23017}
+\citation{mcp4728}
+\citation{i2cspec}
+\citation{mcp23017}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}I2C Buses}{24}{subsection.3.2}\protected@file@percent }
+\newlabel{sec:i2c}{{3.2}{24}{I2C Buses}{subsection.3.2}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.2.1}MCP23017 GPIO Expanders}{24}{subsubsection.3.2.1}\protected@file@percent }
+\newlabel{sec:mcp23017}{{3.2.1}{24}{MCP23017 GPIO Expanders}{subsubsection.3.2.1}{}}
+\citation{mcp23017}
+\citation{ec11}
+\citation{mcp4728}
+\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces Expander inputs on one strip. Push $n$ is the switch on encoder $n$. GPA7 and GPB7 are not used.}}{25}{table.7}\protected@file@percent }
+\newlabel{tab:mcp23017-map}{{7}{25}{Expander inputs on one strip. Push $n$ is the switch on encoder $n$. GPA7 and GPB7 are not used}{table.7}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.2.2}MCP4728 DACs}{25}{subsubsection.3.2.2}\protected@file@percent }
+\newlabel{sec:mcp4728}{{3.2.2}{25}{MCP4728 DACs}{subsubsection.3.2.2}{}}
+\@writefile{toc}{\contentsline {paragraph}{Addressing.}{25}{section*.13}\protected@file@percent }
+\citation{mcp4728}
+\@writefile{toc}{\contentsline {paragraph}{Updating the outputs.}{26}{section*.14}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Limits.}{26}{section*.15}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.2.3}I2C Communication Timings}{26}{subsubsection.3.2.3}\protected@file@percent }
+\newlabel{sec:i2c-timing}{{3.2.3}{26}{I2C Communication Timings}{subsubsection.3.2.3}{}}
+\newlabel{eq:i2c-transfer}{{26}{26}{I2C Communication Timings}{equation.26}{}}
+\@writefile{toc}{\contentsline {paragraph}{Schedule.}{26}{section*.16}\protected@file@percent }
+\citation{mcp23017}
+\citation{mcp4728}
+\@writefile{toc}{\contentsline {paragraph}{Bus clock and load.}{27}{section*.17}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Latency.}{27}{section*.18}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces Upper bounds on the delay from an encoder click to the fader and pan VCAs' control voltage, assuming each slot finishes within its 667\,$\mu $s.}}{27}{table.8}\protected@file@percent }
+\newlabel{tab:latency}{{8}{27}{Upper bounds on the delay from an encoder click to the fader and pan VCAs' control voltage, assuming each slot finishes within its 667\,$\mu $s}{table.8}{}}
+\@writefile{toc}{\contentsline {paragraph}{Robustness.}{27}{section*.19}\protected@file@percent }
+\citation{ec11}
+\citation{mcp23017}
+\citation{drv8871}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Control Panel Integration and Control Feedback}{28}{subsection.3.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.3.1}EC11 Rotary Encoders and Two-Bit Quadrature}{28}{subsubsection.3.3.1}\protected@file@percent }
+\newlabel{sec:encoders}{{3.3.1}{28}{EC11 Rotary Encoders and Two-Bit Quadrature}{subsubsection.3.3.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.3.2}Motorized Faders}{28}{subsubsection.3.3.2}\protected@file@percent }
+\citation{at42qt1011}
+\citation{hct595}
+\citation{st7789}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.3.3}Shift Register-Based LED Scheme}{29}{subsubsection.3.3.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.3.4}LCD Displays}{29}{subsubsection.3.3.4}\protected@file@percent }
+\citation{lvgl}
+\citation{libdriver_st7789}
+\citation{levetop_lt768}
+\citation{fatfs}
+\citation{tinyusb}
+\citation{mackie_control}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Saving of Console States}{30}{subsection.3.4}\protected@file@percent }
+\newlabel{sec:saving}{{3.4}{30}{Saving of Console States}{subsection.3.4}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.4.1}Communication Between Buckets and the Master Controller}{30}{subsubsection.3.4.1}\protected@file@percent }
+\citation{dearpygui}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.4.2}USB DAW Control and Timecode}{31}{subsubsection.3.4.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.4.3}Automation}{31}{subsubsection.3.4.3}\protected@file@percent }
+\newlabel{sec:automation}{{3.4.3}{31}{Automation}{subsubsection.3.4.3}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {11}{\ignorespaces Recording (solid) and playing back (dashed) automation.}}{31}{figure.11}\protected@file@percent }
+\newlabel{fig:automation}{{11}{31}{Recording (solid) and playing back (dashed) automation}{figure.11}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {3.4.4}USB Remote Control Computer Software}{32}{subsubsection.3.4.4}\protected@file@percent }
+\newlabel{sec:remote-app}{{3.4.4}{32}{USB Remote Control Computer Software}{subsubsection.3.4.4}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {12}{\ignorespaces The Digilog Remote app, showing one channel's controls.}}{32}{figure.12}\protected@file@percent }
+\newlabel{fig:remote-app}{{12}{32}{The Digilog Remote app, showing one channel's controls}{figure.12}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.5}PCB Design Notes}{32}{subsection.3.5}\protected@file@percent }
+\newlabel{sec:digital-pcb}{{3.5}{32}{PCB Design Notes}{subsection.3.5}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {13}{\ignorespaces Left: the STM32G474 controller board. Right: one LED ring board, with 32 LEDs around the opening for the encoder.}}{33}{figure.13}\protected@file@percent }
+\newlabel{fig:digital-boards}{{13}{33}{Left: the STM32G474 controller board. Right: one LED ring board, with 32 LEDs around the opening for the encoder}{figure.13}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {4}Development and Assembly}{34}{section.4}\protected@file@percent }
+\newlabel{sec:development}{{4}{34}{Development and Assembly}{section.4}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}Prototyping}{34}{subsection.4.1}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {14}{\ignorespaces Breadboard prototypes. (a) DAC and GPIO expander breakouts on the I2C bus, with our first encoder and LED ring test board. (b) A motorized fader with a motor driver breakout and an STM32 development board. (c) The LED level meter.}}{34}{figure.14}\protected@file@percent }
+\newlabel{fig:breadboards}{{14}{34}{Breadboard prototypes. (a) DAC and GPIO expander breakouts on the I2C bus, with our first encoder and LED ring test board. (b) A motorized fader with a motor driver breakout and an STM32 development board. (c) The LED level meter}{figure.14}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {15}{\ignorespaces The box prototype, or as the label on it says, the ``highly sophisticated cellulose-based mobile test rig'': the CV DAC board (top), the encoder test board and our STM32 controller board (bottom).}}{35}{figure.15}\protected@file@percent }
+\newlabel{fig:box}{{15}{35}{The box prototype, or as the label on it says, the ``highly sophisticated cellulose-based mobile test rig'': the CV DAC board (top), the encoder test board and our STM32 controller board (bottom)}{figure.15}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}Individual Boards and Subassemblies}{35}{subsection.4.2}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {16}{\ignorespaces (a) A fully assembled controls board for one bucket, with all 40 LED rings lit. (b) Making the AS2180 breakouts. (c) A panel of SSI2164 modules.}}{35}{figure.16}\protected@file@percent }
+\newlabel{fig:subassemblies}{{16}{35}{(a) A fully assembled controls board for one bucket, with all 40 LED rings lit. (b) Making the AS2180 breakouts. (c) A panel of SSI2164 modules}{figure.16}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {17}{\ignorespaces The input card (top) and the EQ card (bottom), as modeled on the left and as built on the right.}}{36}{figure.17}\protected@file@percent }
+\newlabel{fig:cad-real-1}{{17}{36}{The input card (top) and the EQ card (bottom), as modeled on the left and as built on the right}{figure.17}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {18}{\ignorespaces The sends card (top) and the pan/fader VCA card (bottom), as modeled on the left and as built on the right.}}{37}{figure.18}\protected@file@percent }
+\newlabel{fig:cad-real-2}{{18}{37}{The sends card (top) and the pan/fader VCA card (bottom), as modeled on the left and as built on the right}{figure.18}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {19}{\ignorespaces The model of one routing board with all of its cards plugged in, from above and from the side. The built version is in Figure~\ref {fig:cards}.}}{37}{figure.19}\protected@file@percent }
+\newlabel{fig:cad-routing}{{19}{37}{The model of one routing board with all of its cards plugged in, from above and from the side. The built version is in Figure~\ref {fig:cards}}{figure.19}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}Development Setups}{37}{subsection.4.3}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {20}{\ignorespaces Left: first life from the four channel screens of a bucket, showing a test pattern. Right: the early master development setup, with one controls board and the master board with its 7-inch screen.}}{38}{figure.20}\protected@file@percent }
+\newlabel{fig:dev-early}{{20}{38}{Left: first life from the four channel screens of a bucket, showing a test pattern. Right: the early master development setup, with one controls board and the master board with its 7-inch screen}{figure.20}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {21}{\ignorespaces The full development setup: all four control surfaces and their fader boards on the bench, with a controller board between them.}}{38}{figure.21}\protected@file@percent }
+\newlabel{fig:dev-full}{{21}{38}{The full development setup: all four control surfaces and their fader boards on the bench, with a controller board between them}{figure.21}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.4}Chassis and Full Console Assembly}{38}{subsection.4.4}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {22}{\ignorespaces One bucket of four channels. Top: the model. Middle: the real one. Bottom: the model from the side, showing the stack of boards under the front panel.}}{39}{figure.22}\protected@file@percent }
+\newlabel{fig:bucket-cad-real}{{22}{39}{One bucket of four channels. Top: the model. Middle: the real one. Bottom: the model from the side, showing the stack of boards under the front panel}{figure.22}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {23}{\ignorespaces The model of the complete console (left), and a view from below showing how the boards mount under the top surface (right).}}{39}{figure.23}\protected@file@percent }
+\newlabel{fig:chassis-cad}{{23}{39}{The model of the complete console (left), and a view from below showing how the boards mount under the top surface (right)}{figure.23}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {24}{\ignorespaces The first stage of assembly: the analog boards in the base of the case. Two routing boards sit on each side, with the master analog board at the front in the middle.}}{40}{figure.24}\protected@file@percent }
+\newlabel{fig:case-analog}{{24}{40}{The first stage of assembly: the analog boards in the base of the case. Two routing boards sit on each side, with the master analog board at the front in the middle}{figure.24}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {25}{\ignorespaces The master section as modeled. Left: its boards on their mounting plate. Middle: its front panel. Right: the master analog board.}}{40}{figure.25}\protected@file@percent }
+\newlabel{fig:master-cad}{{25}{40}{The master section as modeled. Left: its boards on their mounting plate. Middle: its front panel. Right: the master analog board}{figure.25}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {26}{\ignorespaces Left: the first side assembled and running, with channels 1 to 8 in place. Right: the console from the side, with the control surface on top and the analog boards visible through the case below it.}}{41}{figure.26}\protected@file@percent }
+\newlabel{fig:one-side}{{26}{41}{Left: the first side assembled and running, with channels 1 to 8 in place. Right: the console from the side, with the control surface on top and the analog boards visible through the case below it}{figure.26}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {27}{\ignorespaces The finished console from above.}}{41}{figure.27}\protected@file@percent }
+\newlabel{fig:console-top}{{27}{41}{The finished console from above}{figure.27}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {28}{\ignorespaces The finished console from the front.}}{42}{figure.28}\protected@file@percent }
+\newlabel{fig:console-front}{{28}{42}{The finished console from the front}{figure.28}{}}
+\citation{sos_oracle}
+\citation{neve_genesys}
+\citation{ssl_origin}
+\citation{neve_genesys}
+\citation{neve_8424}
+\citation{neve_88r}
+\citation{pultec}
+\citation{ssl_xldesk}
+\citation{neve_genesys}
+\citation{sweetwater_origin}
+\citation{sos_oracle}
+\citation{that_eol}
+\@writefile{toc}{\contentsline {section}{\numberline {5}Results}{43}{section.5}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {9}{\ignorespaces The results at a glance. The commercial figures are published specifications and retail prices, and each one is discussed in the sections that follow.}}{43}{table.9}\protected@file@percent }
+\newlabel{tab:results-summary}{{9}{43}{The results at a glance. The commercial figures are published specifications and retail prices, and each one is discussed in the sections that follow}{table.9}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}Issues Encountered}{43}{subsection.5.1}\protected@file@percent }
+\newlabel{sec:issues}{{5.1}{43}{Issues Encountered}{subsection.5.1}{}}
+\@writefile{toc}{\contentsline {paragraph}{Our main VCA was discontinued.}{43}{section*.20}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Open solder joints on the SSI2164 modules.}{43}{section*.21}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{I2C bus hangs.}{43}{section*.22}\protected@file@percent }
+\citation{scarlett_solo}
+\citation{plugindoctor}
+\@writefile{toc}{\contentsline {paragraph}{Tariffs and shipping.}{44}{section*.23}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{The chassis.}{44}{section*.24}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Noise from the clear case.}{44}{section*.25}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}Analog Performance Metrics}{44}{subsection.5.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {5.2.1}Frequency Response}{44}{subsubsection.5.2.1}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {29}{\ignorespaces Loopback test}}{45}{figure.29}\protected@file@percent }
+\newlabel{fig:loopback-flat}{{29}{45}{Loopback test}{figure.29}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {30}{\ignorespaces Our testing setup, with the red wire (converter output) going to the console input and the white wire taking the balanced signal from the mix bus to the converter input}}{45}{figure.30}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {31}{\ignorespaces Full signal chain frequency response with unity gain and flat EQ}}{46}{figure.31}\protected@file@percent }
+\citation{neve_genesys}
+\citation{neve_8424}
+\citation{ssl_origin}
+\citation{api_212l}
+\@writefile{lof}{\contentsline {figure}{\numberline {32}{\ignorespaces High frequency response of the channel signal chain}}{47}{figure.32}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {5.2.2}Distortion}{47}{subsubsection.5.2.2}\protected@file@percent }
+\newlabel{sec:distortion}{{5.2.2}{47}{Distortion}{subsubsection.5.2.2}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {33}{\ignorespaces Loopback test with response to 1kHz at -6dB}}{48}{figure.33}\protected@file@percent }
+\citation{neve_genesys}
+\citation{neve_8424}
+\citation{ssl_origin}
+\citation{api_212l}
+\@writefile{lof}{\contentsline {figure}{\numberline {34}{\ignorespaces -6dB 1kHz signal with full channel path and unity gain, flat EQ}}{49}{figure.34}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {35}{\ignorespaces -6dB 100Hz signal with full channel path and unity gain, flat EQ}}{50}{figure.35}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {36}{\ignorespaces -6dB 10kHz signal with full channel path and unity gain, flat EQ}}{50}{figure.36}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {37}{\ignorespaces -3dB 1kHz signal with full channel path and unity gain, flat EQ}}{51}{figure.37}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {38}{\ignorespaces Intentional clipping}}{52}{figure.38}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {39}{\ignorespaces Reducing test signal by 0.35dB, showing the quick transition into clipping}}{53}{figure.39}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {40}{\ignorespaces Clean high gain VCA test with 1kHz test signal}}{53}{figure.40}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {41}{\ignorespaces HMF Band set to 1kHz, with +7.5dB}}{54}{figure.41}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {42}{\ignorespaces LMF Band set to 1kHz, with -7.5dB}}{54}{figure.42}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {43}{\ignorespaces Both bands together roughly cancel out}}{55}{figure.43}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {44}{\ignorespaces EQ test THD}}{55}{figure.44}\protected@file@percent }
+\citation{pultec}
+\citation{api_550a}
+\citation{neve_1073}
+\citation{neve_88r}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {5.2.3}Noise}{56}{subsubsection.5.2.3}\protected@file@percent }
+\newlabel{sec:noise}{{5.2.3}{56}{Noise}{subsubsection.5.2.3}{}}
+\citation{neve_genesys}
+\citation{neve_8424}
+\citation{ssl_xldesk}
+\citation{api_box}
+\@writefile{lof}{\contentsline {figure}{\numberline {45}{\ignorespaces "Muting" the test signal by putting to -50dB at 20Hz shows a noise floor that sits around -115dB. This is with all the other channels unmuted and also having their quiescent outputs feeding the mix bus.}}{57}{figure.45}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {5.2.4}Temperature Drift Compensation}{57}{subsubsection.5.2.4}\protected@file@percent }
+\newlabel{sec:temp-results}{{5.2.4}{57}{Temperature Drift Compensation}{subsubsection.5.2.4}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {46}{\ignorespaces (a) The pan/fader card used for the test, with a thermistor on one VCA and a fixed resistor on the other. (b) Reading the operating temperature of the analog section, 105\,$^\circ $F. (c) The underside of the test EQ card, with the two thermistors on one SSI2164 (center) replaced by fixed resistors.}}{58}{figure.46}\protected@file@percent }
+\newlabel{fig:temp-setup}{{46}{58}{(a) The pan/fader card used for the test, with a thermistor on one VCA and a fixed resistor on the other. (b) Reading the operating temperature of the analog section, 105\,$^\circ $F. (c) The underside of the test EQ card, with the two thermistors on one SSI2164 (center) replaced by fixed resistors}{figure.46}{}}
+\@writefile{toc}{\contentsline {paragraph}{Warm-up test.}{58}{section*.26}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {10}{\ignorespaces Measured drift from a cold start to the normal operating temperature, with and without the thermistor (NTC).}}{59}{table.10}\protected@file@percent }
+\newlabel{tab:temp-warmup}{{10}{59}{Measured drift from a cold start to the normal operating temperature, with and without the thermistor (NTC)}{table.10}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {11}{\ignorespaces Simulated drift for the same test.}}{59}{table.11}\protected@file@percent }
+\newlabel{tab:temp-warmup-sim}{{11}{59}{Simulated drift for the same test}{table.11}{}}
+\@writefile{toc}{\contentsline {paragraph}{Extreme test.}{59}{section*.27}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces Measured drift over an extreme swing from $-20\,^\circ $C to 65\,$^\circ $C, with and without the thermistor (NTC).}}{59}{table.12}\protected@file@percent }
+\newlabel{tab:temp-extreme}{{12}{59}{Measured drift over an extreme swing from $-20\,^\circ $C to 65\,$^\circ $C, with and without the thermistor (NTC)}{table.12}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {13}{\ignorespaces Simulated drift for the same extreme swing.}}{59}{table.13}\protected@file@percent }
+\newlabel{tab:temp-extreme-sim}{{13}{59}{Simulated drift for the same extreme swing}{table.13}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.3}Instant Recall, Automation, and Saving}{60}{subsection.5.3}\protected@file@percent }
+\newlabel{sec:recall-results}{{5.3}{60}{Instant Recall, Automation, and Saving}{subsection.5.3}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {47}{\ignorespaces Left: the console on the bench, with two buckets of the control surface, the master controller with its 7-inch screen, and the analog boards in their acrylic case. Right: a channel screen showing an EQ boost.}}{60}{figure.47}\protected@file@percent }
+\newlabel{fig:console}{{47}{60}{Left: the console on the bench, with two buckets of the control surface, the master controller with its 7-inch screen, and the analog boards in their acrylic case. Right: a channel screen showing an EQ boost}{figure.47}{}}
+\@writefile{toc}{\contentsline {paragraph}{Recall and saving.}{60}{section*.28}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Remote app.}{61}{section*.29}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{DAW control and automation.}{61}{section*.30}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Firmware update.}{61}{section*.31}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.4}Team Contributions}{61}{subsection.5.4}\protected@file@percent }
+\newlabel{sec:team}{{5.4}{61}{Team Contributions}{subsection.5.4}{}}
+\citation{dac8822}
+\citation{digikey_dac8822}
+\@writefile{toc}{\contentsline {section}{\numberline {6}Financials and Conclusion}{62}{section.6}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.1}This Project's Budget and Bill of Materials}{62}{subsection.6.1}\protected@file@percent }
+\newlabel{sec:budget}{{6.1}{62}{This Project's Budget and Bill of Materials}{subsection.6.1}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {14}{\ignorespaces Project cost by category.}}{62}{table.14}\protected@file@percent }
+\newlabel{tab:budget}{{14}{62}{Project cost by category}{table.14}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.2}Cost Effectiveness}{62}{subsection.6.2}\protected@file@percent }
+\newlabel{sec:cost}{{6.2}{62}{Cost Effectiveness}{subsection.6.2}{}}
+\citation{daley2018}
+\citation{midia2023}
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.3}Future Work}{63}{subsection.6.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {6.3.1}Hybrid Digital / Analog Dynamic Range Compressor}{63}{subsubsection.6.3.1}\protected@file@percent }
+\newlabel{sec:future-comp}{{6.3.1}{63}{Hybrid Digital / Analog Dynamic Range Compressor}{subsubsection.6.3.1}{}}
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {6.3.2}Routing Matrix}{63}{subsubsection.6.3.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsubsection}{\numberline {6.3.3}Exploration of Cost Reduction and Commercial Product Concepts}{63}{subsubsection.6.3.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {6.4}Conclusion}{64}{subsection.6.4}\protected@file@percent }
+\bibcite{chambers2019}{1}
+\bibcite{stevenson2019}{2}
+\bibcite{tingen2021}{3}
+\bibcite{harrison_seriesten}{4}
+\bibcite{euphonix_manual}{5}
+\bibcite{neve_genesys}{6}
+\bibcite{sos_oracle}{7}
+\bibcite{sweetwater_origin}{8}
+\bibcite{vk_bettermaker}{9}
+\bibcite{daley2018}{10}
+\bibcite{midia2023}{11}
+\bibcite{hebert1994}{12}
+\bibcite{that2180}{13}
+\bibcite{that_eol}{14}
+\bibcite{as2180}{15}
+\bibcite{ssi2164}{16}
+\bibcite{opa2197}{17}
+\bibcite{mcp4728}{18}
+\bibcite{adr5041}{19}
+\@writefile{toc}{\contentsline {section}{References}{65}{section*.32}\protected@file@percent }
+\bibcite{ina849}{20}
+\bibcite{ina137}{21}
+\bibcite{adg1434}{22}
+\bibcite{hc595}{23}
+\bibcite{drv135}{24}
+\bibcite{adg1436}{25}
+\bibcite{opa1637}{26}
+\bibcite{adg1412}{27}
+\bibcite{opa1612}{28}
+\bibcite{stm32g474}{29}
+\bibcite{freertos}{30}
+\bibcite{ec11}{31}
+\bibcite{mcp23017}{32}
+\bibcite{i2cspec}{33}
+\bibcite{drv8871}{34}
+\bibcite{at42qt1011}{35}
+\bibcite{hct595}{36}
+\bibcite{st7789}{37}
+\bibcite{lvgl}{38}
+\bibcite{libdriver_st7789}{39}
+\bibcite{levetop_lt768}{40}
+\bibcite{fatfs}{41}
+\bibcite{tinyusb}{42}
+\bibcite{mackie_control}{43}
+\bibcite{dearpygui}{44}
+\bibcite{scarlett_solo}{45}
+\bibcite{plugindoctor}{46}
+\bibcite{neve_8424}{47}
+\bibcite{ssl_origin}{48}
+\bibcite{api_212l}{49}
+\bibcite{pultec}{50}
+\bibcite{api_550a}{51}
+\bibcite{neve_1073}{52}
+\bibcite{neve_88r}{53}
+\bibcite{ssl_xldesk}{54}
+\bibcite{api_box}{55}
+\bibcite{dac8822}{56}
+\bibcite{digikey_dac8822}{57}
+\@writefile{toc}{\contentsline {section}{Appendix}{68}{section*.35}\protected@file@percent }
+\newlabel{sec:appendix}{{6.4}{68}{Appendix}{section*.35}{}}
+\newlabel{fig:app-input}{{48}{69}{Appendix}{figure.48}{}}
+\newlabel{fig:app-eq}{{49}{70}{Appendix}{figure.49}{}}
+\newlabel{fig:app-eq-lfhf}{{50}{71}{Appendix}{figure.50}{}}
+\newlabel{fig:app-svf}{{51}{72}{Appendix}{figure.51}{}}
+\newlabel{fig:app-eq-hmf}{{52}{73}{Appendix}{figure.52}{}}
+\newlabel{fig:app-sends}{{53}{74}{Appendix}{figure.53}{}}
+\newlabel{fig:app-panfader}{{54}{75}{Appendix}{figure.54}{}}
+\newlabel{fig:app-routing}{{55}{76}{Appendix}{figure.55}{}}
+\newlabel{fig:app-inserts}{{56}{77}{Appendix}{figure.56}{}}
+\newlabel{fig:app-shiftreg}{{57}{78}{Appendix}{figure.57}{}}
+\newlabel{fig:app-master}{{58}{79}{Appendix}{figure.58}{}}
+\newlabel{fig:app-summers}{{59}{80}{Appendix}{figure.59}{}}
+\newlabel{fig:app-returns12}{{60}{81}{Appendix}{figure.60}{}}
+\newlabel{fig:app-returns34}{{61}{82}{Appendix}{figure.61}{}}
+\newlabel{fig:app-master-out}{{62}{83}{Appendix}{figure.62}{}}
+\newlabel{fig:app-monitor-sel}{{63}{84}{Appendix}{figure.63}{}}
+\newlabel{fig:app-monitor-out}{{64}{85}{Appendix}{figure.64}{}}
+\newlabel{fig:app-master-io}{{65}{86}{Appendix}{figure.65}{}}
+\newlabel{fig:app-power}{{66}{87}{Appendix}{figure.66}{}}
+\newlabel{fig:app-meter}{{67}{88}{Appendix}{figure.67}{}}
+\newlabel{fig:app-controller}{{68}{89}{Appendix}{figure.68}{}}
+\newlabel{fig:app-displays}{{69}{90}{Appendix}{figure.69}{}}
+\newlabel{fig:app-dac}{{70}{91}{Appendix}{figure.70}{}}
+\newlabel{fig:app-dac-ch}{{71}{92}{Appendix}{figure.71}{}}
+\newlabel{fig:app-encoders}{{72}{93}{Appendix}{figure.72}{}}
+\newlabel{fig:app-buttons}{{73}{94}{Appendix}{figure.73}{}}
+\newlabel{fig:app-mcp23017}{{74}{95}{Appendix}{figure.74}{}}
+\newlabel{fig:app-leds}{{75}{96}{Appendix}{figure.75}{}}
+\newlabel{fig:app-conns}{{76}{97}{Appendix}{figure.76}{}}
+\newlabel{fig:app-ledring}{{77}{98}{Appendix}{figure.77}{}}
+\newlabel{fig:app-fader}{{78}{99}{Appendix}{figure.78}{}}
+\newlabel{fig:app-fader-buttons}{{79}{100}{Appendix}{figure.79}{}}
+\newlabel{fig:app-mctl}{{80}{101}{Appendix}{figure.80}{}}
+\newlabel{fig:app-mctl-mcu}{{81}{102}{Appendix}{figure.81}{}}
+\newlabel{fig:app-mctl-controls}{{82}{103}{Appendix}{figure.82}{}}
+\newlabel{fig:app-mctl-leds}{{83}{104}{Appendix}{figure.83}{}}
+\newlabel{fig:app-mctl-i2c}{{84}{105}{Appendix}{figure.84}{}}
+\gdef \@abspage@last{106}
