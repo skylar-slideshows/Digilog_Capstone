@@ -1,0 +1,78 @@
+\documentclass[border=4pt]{standalone}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,calc,arrows.meta,backgrounds}
+\begin{document}
+\sffamily
+\begin{tikzpicture}[
+    font=\footnotesize,
+    >={Stealth[length=4pt]},
+    blk/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=8mm, fill=white},
+    mcu/.style={blk, very thick, fill=gray!12, minimum width=30mm, minimum height=11mm},
+    per/.style={blk, minimum width=27mm},
+    small/.style={blk, minimum width=21mm, minimum height=7mm, font=\scriptsize},
+    bus/.style={font=\scriptsize, midway, fill=white, inner sep=1pt},
+    link/.style={thick},
+]
+
+% ------------------------------------------------------------------ top: master
+\node[mcu] (master) {\textbf{Master controller}\\STM32G474};
+\node[per, left=22mm of master] (pc) {\textbf{Computer}\\DAW, Digilog Remote};
+\node[per, right=16mm of master, yshift=7mm] (sd) {SD card\\mixes, automation};
+\node[per, right=16mm of master, yshift=-7mm] (lcd7) {7-inch screen\\LT7683};
+\node[per, above=6mm of master] (mctl) {Master-section controls\\2$\times$ MCP23017, 1$\times$ MCP4728};
+
+\draw[link, <->] (pc) -- node[bus, above=1pt]{USB} node[bus, below=1pt]{MIDI + serial} (master);
+\draw[link, <->] (master.east) ++(0,1.5mm) -| ++(6mm,0) |- node[bus, pos=0.75, above=1pt]{SPI} (sd.west);
+\draw[link, ->] (master.east) ++(0,-1.5mm) -| ++(6mm,0) |- node[bus, pos=0.75, below=1pt]{FMC} (lcd7.west);
+\draw[link, <->] (mctl) -- node[bus, right=2pt]{I2C} (master);
+
+% ------------------------------------------------------------------ SPI link to buckets
+\coordinate (spibus) at ($(master.south)+(0,-9mm)$);
+\draw[link, <->] (master.south) -- (spibus);
+\node[font=\scriptsize, anchor=east, align=right] at ($(master.south)+(-1.5mm,-4.5mm)$)
+    {SPI, 2.66\,MHz, one chip select per bucket\\64-byte exchange with each bucket every 5\,ms};
+
+\foreach \i/\ch/\x in {1/01--04/-63, 2/05--08/-21, 3/09--12/21, 4/13--16/63} {
+    \node[blk, very thick, fill=gray!12, minimum width=33mm] (b\i) at ($(spibus)+(\x mm,-8mm)$)
+        {\textbf{Bucket controller \i}\\channels \ch};
+    \draw[link] (spibus -| b\i.north) -- (b\i.north);
+}
+\draw[link] (spibus -| b1.north) -- (spibus -| b4.north);
+
+% ------------------------------------------------------------------ one bucket, expanded
+\node[mcu, minimum width=36mm] (bc) at ($(b1.south)!0.5!(b4.south)+(0,-30mm)$)
+    {\textbf{Bucket controller}\\STM32G474, FreeRTOS};
+
+% I2C buses, one per strip (left)
+\node[per, minimum width=34mm, minimum height=20mm, anchor=east] (strip) at ($(bc.west)+(-17mm,0)$) {};
+\node[small, anchor=north west] (gpio) at ($(strip.north west)+(2mm,-2mm)$) {3$\times$ MCP23017};
+\node[small, anchor=south west] (dac) at ($(strip.south west)+(2mm,2mm)$) {5$\times$ MCP4728};
+\node[font=\scriptsize, align=left, anchor=west] at ($(strip.north east)+(-11mm,-8mm)$) {strip\\1 of 4};
+\draw[link, <->] (bc.west) -- node[bus, above=1pt]{I2C1--I2C4} node[bus, below=1pt]{one per strip} (strip.east);
+
+\node[per, anchor=east, minimum width=26mm] (ctl) at ($(gpio.west)+(-9mm,0)$) {10 encoders,\\12 buttons};
+\node[per, anchor=east, minimum width=26mm] (cards) at ($(dac.west)+(-9mm,0)$) {analog cards\\20 CVs};
+\draw[link, ->] (ctl) -- (gpio);
+\draw[link, ->] (dac) -- (cards);
+
+% other peripherals (right)
+\node[per, anchor=west, minimum width=40mm] (led) at ($(bc.east)+(26mm,13mm)$) {LED chain, 74HCT595\\40 rings + button lamps};
+\node[per, anchor=west, minimum width=40mm] (scr) at ($(bc.east)+(26mm,0mm)$) {4 channel screens\\ST7789, 240$\times$240};
+\node[per, anchor=west, minimum width=40mm] (fad) at ($(bc.east)+(26mm,-13mm)$) {4 motorized faders\\motor drivers, touch sense};
+\node[per, anchor=north, minimum width=40mm] (rt) at ($(bc.south)+(0,-8mm)$) {routing board switches\\74HC595 chain};
+
+\draw[link, ->] (bc.east) ++(0,2.5mm) -| ++(6mm,0) |- (led.west) node[font=\scriptsize, pos=0.78, above=1pt]{SPI + DMA};
+\draw[link, ->] (bc.east) -- (scr.west) node[font=\scriptsize, pos=0.6, above=1pt]{FMC, 8-bit};
+\draw[link, <->] (bc.east) ++(0,-2.5mm) -| ++(6mm,0) |- (fad.west) node[font=\scriptsize, pos=0.78, above=1pt]{ADC + PWM};
+\draw[link, ->] (bc.south) -- node[bus, right=2pt]{GPIO} (rt.north);
+
+% zoom lines from bucket 1
+\begin{scope}[on background layer]
+\node[draw, dashed, rounded corners=3pt, fit=(cards)(ctl)(strip)(bc)(led)(fad)(rt), inner sep=3mm] (zoom) {};
+\end{scope}
+\draw[dashed, gray] (b1.south west) -- (zoom.north west);
+\draw[dashed, gray] (b1.south east) -- (zoom.north east);
+\node[font=\scriptsize\itshape, anchor=north west] at ($(zoom.north west)+(1.5mm,-1.5mm)$) {inside each bucket};
+
+\end{tikzpicture}
+\end{document}
